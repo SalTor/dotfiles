@@ -171,3 +171,6 @@ coalesce(signature.name().substr(0, 6), signature.email(), 'unknown')
 
 [git]
 private-commits = 'blacklist()'
+
+[claude-code]
+workspace-post-create = "/Users/storcivia/.local/bin/claude-trust-workspace"
