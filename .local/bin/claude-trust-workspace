@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Pre-accept Claude Code's folder-trust dialog for workspace checkouts.
+
+Claude Code keys trust on the exact path in ~/.claude.json
+(projects[<path>].hasTrustDialogAccepted). A jj workspace has no .git, so every
+new one asks again; there is no prefix setting. This writes the entry instead.
+
+  claude-trust-workspace <path>...   trust each path (must exist, under a root)
+  claude-trust-workspace --all       trust every workspace folder on disk under the roots
+
+Only paths under ROOTS are trusted. Mirrors awp's writer
+(awp/internal/workspace/claude_trust.go): same advisory lock, same seed fields,
+atomic rename.
+"""
+import fcntl
+import json
+import os
+import sys
+import tempfile
+import time
+
+HOME = os.path.expanduser("~")
+# root -> depth of a workspace folder below it
+ROOTS = {
+    os.path.join(HOME, "code", "workspaces"): 2,  # <repo>/<slug>
+    os.path.join(HOME, "code", "worktrees"): 2,  # <repo>/<slug>
+    os.path.join(HOME, ".wiki-workspaces"): 1,  # <slug>
+}
+CONFIG = os.path.join(os.environ.get("CLAUDE_CONFIG_DIR", HOME), ".claude.json")
+LOCK = os.path.join(HOME, ".claude.json.awp.lock")  # shared with awp
+
+
+def under_root(path):
+    return any(path.startswith(root + os.sep) for root in ROOTS)
+
+
+def on_disk():
+    for root, depth in ROOTS.items():
+        level = [root]
+        for _ in range(depth):
+            level = [
+                os.path.join(d, n)
+                for d in level
+                if os.path.isdir(d)
+                for n in sorted(os.listdir(d))
+                if not n.startswith(".") and os.path.isdir(os.path.join(d, n))
+            ]
+        yield from level
+
+
+def main(argv):
+    if argv == ["--all"]:
+        targets = list(on_disk())
+    elif argv and not any(a.startswith("-") for a in argv):
+        targets = []
+        for a in argv:
+            p = os.path.realpath(a)
+            if not os.path.isdir(p):
+                sys.exit(f"claude-trust-workspace: not a directory: {a}")
+            if not under_root(p):
+                sys.exit(f"claude-trust-workspace: not under a workspace root: {p}")
+            targets.append(p)
+    else:
+        sys.exit(__doc__.strip().split("\n\n")[1])
+
+    if not os.path.exists(CONFIG):
+        return  # no Claude Code config on this machine; nothing to do
+
+    with open(LOCK, "a+") as lf:
+        deadline = time.time() + 2
+        while True:
+            try:
+                fcntl.flock(lf, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.time() > deadline:
+                    sys.exit("claude-trust-workspace: lock timed out")
+                time.sleep(0.025)
+
+        with open(CONFIG) as f:
+            root = json.load(f)
+        projects = root.setdefault("projects", {})
+        changed = []
+        for p in targets:
+            entry = projects.setdefault(
+                p,
+                {
+                    "allowedTools": [],
+                    "mcpContextUris": [],
+                    "mcpServers": {},
+                    "enabledMcpjsonServers": [],
+                    "disabledMcpjsonServers": [],
+                    "projectOnboardingSeenCount": 0,
+                },
+            )
+            if entry.get("hasTrustDialogAccepted") is not True:
+                entry["hasTrustDialogAccepted"] = True
+                entry["hasCompletedProjectOnboarding"] = True
+                changed.append(p)
+        if not changed:
+            return
+
+        mode = os.stat(CONFIG).st_mode & 0o777
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(CONFIG), prefix=".claude.json.", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w") as f:
+                json.dump(root, f, indent=2, ensure_ascii=False)
+                f.flush()
+                os.fsync(f.fileno())
+            os.chmod(tmp, mode)
+            os.replace(tmp, CONFIG)
+        except BaseException:
+            os.unlink(tmp)
+            raise
+    for p in changed:
+        print(f"trusted {p}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
