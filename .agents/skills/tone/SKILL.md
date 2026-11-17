@@ -55,4 +55,4 @@ headings stay.
 
 - Edit the golden set. Adding or promoting examples is the manual step in `~/code/tone-of-voice/README.md`
 - Post or push the result. `/pr` and `post-feedback` own posting
-- Rewrite jj change descriptions; those follow their own convention
+- Rewrite commit descriptions; those follow their own convention
