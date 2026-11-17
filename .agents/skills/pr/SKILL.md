@@ -1,6 +1,6 @@
 ---
 name: pr
-description: Create a pull/merge request (GitHub or GitLab) using Jujutsu workflows
+description: Create a pull/merge request (GitHub or GitLab) using Jujutsu workflows, or mark a draft one ready for review
 ---
 
 # pr - Create a Pull/Merge Request
@@ -52,6 +52,12 @@ Examples:
      git status -sb
      git diff --color=never
      ```
+
+3a. **Review the stack before it goes up**
+   - Run the `review` skill on the revset the PR will carry (`trunk()..<bookmark>`). This step is done when a review of the current head's commits is in this conversation; a review of an earlier head covers only the commits it saw, so review the delta.
+   - Report its findings and let the user decide which to fix before pushing.
+   - If the user says to skip it, open the PR anyway and put `Not reviewed before opening.` in the body's testing section.
+   - The same step gates `gh pr ready` / `glab mr update --ready` on a draft.
 
 4. **Preserve JJ change descriptions unless explicitly asked to rewrite them**
    - Changes in the stack use Scoped Commits (`<scope>: <description>`, see the `describe` skill). Keep them that way; never rewrite them into Conventional Commit format.
@@ -141,6 +147,7 @@ Examples:
 
 ## Notes / Learned Behavior
 
+- Review before the PR exists (step 3a). Twice a session opened a PR with lint, typecheck and tests green but no review, and the user had to ask for one.
 - Ask for the user's own description before drafting. A body written only from a diff describes what changed and guesses at why; their notes are the only reliable source of intent.
 - `gh pr create --body "text\nmore"` can render literal `\n`; use ANSI-C quotes or here-doc.
 - Use the same approach with `glab mr create --description` to keep formatting reliable.

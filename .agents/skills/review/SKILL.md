@@ -87,9 +87,11 @@ Fetch what every lens would otherwise fetch separately, and write it to a temp f
 
 ### 4. Pick the review lenses
 
-Choose **3 to 6 lenses** for this diff. One is always the generalist. Pick the rest from the catalog below by matching the diff's actual shape from step 2, and don't pick a lens whose trigger the diff doesn't hit. Six focused agents on a two-line change is waste; three on a 40-file stack is a miss.
+Choose **2 to 6 lenses** for this diff. One is always the generalist. Pick the rest from the catalog below by matching the diff's actual shape from step 2, and don't pick a lens whose trigger the diff doesn't hit. Six focused agents on a two-line change is waste; three on a 40-file stack is a miss. Every lens agent starts near 90k tokens of context before it reads a line, so each extra lens has a real cost.
 
-Sizing guide: single small change → generalist + 2. Multi-file feature → generalist + 3 or 4. Large or cross-cutting stack → generalist + 5, or fan out per change ID with a smaller lens set each.
+Sizing guide, by changed lines in the `--stat` total: under 50 → generalist + 1. Single change up to a few hundred lines → generalist + 2. Multi-file feature → generalist + 3 or 4. Large or cross-cutting stack → generalist + 5, or fan out per change ID with a smaller lens set each.
+
+**Re-review.** When this conversation already reviewed an earlier head of the same change, review only what moved: `jj interdiff --from <reviewed-commit> --to <new-commit>`, sized by the guide above on that delta's line count. Name the reviewed commit in the base prompt so the lenses read the delta, and pass the earlier report's findings so they check whether each fix landed. A full re-review is for a rewrite, not for follow-up fixes.
 
 **Lens catalog** (trigger → lens):
 
