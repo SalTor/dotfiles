@@ -1,26 +1,24 @@
 ---
 name: review
-description: Review a Jujutsu revset from a staff-engineering perspective by fanning the review out to multiple focused subagents (one per review lens) plus a generalist, having the lenses cross-examine each other's findings, then merging what survives
+description: Review a range of commits from a staff-engineering perspective by fanning the review out to multiple focused subagents (one per review lens) plus a generalist, having the lenses cross-examine each other's findings, then merging what survives
 ---
 
-# review - Revset Review (multi-lens subagent fan-out)
+# review - Commit Range Review (multi-lens subagent fan-out)
 
-Review a Jujutsu revset and produce a staff-engineering review. **The actual reviewing is always performed by subagents, and always by more than one.** The top-level agent resolves the target, picks the review lenses, dispatches one subagent per lens, then merges and relays their findings.
+Review a range of commits and produce a staff-engineering review. **The actual reviewing is always performed by subagents, and always by more than one.** The top-level agent resolves the target, picks the review lenses, dispatches one subagent per lens, then merges and relays their findings.
 
 ## Usage
 
 ```text
-/review [revset]
+/review [range]
 ```
 
 Examples:
-- `/review` → defaults to `trunk()..@`
-- `/review @`
-- `/review @-`
-- `/review nwr`
-- `/review trunk()..feature-bookmark`
+- `/review` → defaults to everything between trunk and the current revision
+- `/review <revision>` → that one commit
+- `/review <branch>` → everything between trunk and that branch
 
-If no revset is given, default to `trunk()..@`.
+`range` is a revision, a branch, or a range expression in the repo's VCS. If none is given, default to trunk..current.
 
 ## Why multiple subagents
 
@@ -39,40 +37,30 @@ A lens that finds a defect is the worst judge of it: it already believes the fin
 
 The top-level agent does steps 1-4, the routing in step 6, and steps 7-8. It does **not** read diffs or form findings itself.
 
-### 1. Resolve the target revset
+### 1. Resolve the target range
 
-- If the user gives a revset, use it verbatim. Otherwise default to `trunk()..@`.
-- Validate it resolves to at least one change:
-  ```bash
-  jj log -r '<revset>'
-  ```
+- If the user gives a range, use it verbatim. Otherwise default to trunk..current.
+- Validate it resolves to at least one commit by listing its log.
 - If empty or invalid, report that and stop. Don't dispatch subagents for nothing.
-- Check which changes were already reviewed. Run `python3 <this skill's folder>/ledger.py check <change-id>...` with each change ID. It prints one status per change:
-  - `reviewed`: the same diff was reviewed and the base has not changed any file it touches. Drop the change from the review.
+- Check which commits were already reviewed. Run `python3 <this skill's folder>/ledger.py check <id>...` with each commit's revision id. It prints one status per commit:
+  - `reviewed`: the same diff was reviewed and the base has not changed any file it touches. Drop the commit from the review.
   - `stale-base`: the same diff was reviewed, but the base has since changed files it touches. Review it again, and tell the lenses that the diff was already reviewed and the risk is in how it meets the new base.
-  - `edited`: an earlier version was reviewed. Review it, and point the lenses at what changed since the reviewed commit the line names (`jj interdiff --from <old> --to <change-id>`).
+  - `edited`: an earlier version was reviewed. Review it, and point the lenses at what changed since the reviewed commit the line names (`jj interdiff --from <old> --to <id>`, or `git range-diff`).
   - `new`: review it.
-- If every change is `reviewed`, report that with the dates and lenses from the ledger, and stop unless the user asks for a fresh review.
+- If every commit is `reviewed`, report that with the dates and lenses from the ledger, and stop unless the user asks for a fresh review.
 
 ### 2. Enumerate the stack and survey the diff shape
 
-- List change IDs, oldest first:
-  ```bash
-  jj log -r '<revset>' --no-graph -T 'change_id.short() ++ "\n"'
-  ```
-- Get the shape of the change without reading it. File paths and line counts are enough to pick lenses:
-  ```bash
-  jj diff -r '<revset>' --stat
-  jj log -r '<revset>' --no-graph -T 'description ++ "\n"'
-  ```
+- List the commits' revision ids, oldest first.
+- Get the shape of the change without reading it: the diff stat for the range and each commit's description. File paths and line counts are enough to pick lenses.
 - Read only the stat and the descriptions here. Resist opening the diff itself; that is the subagents' job.
 
 ### 3. Gather shared context once
 
 Fetch what every lens would otherwise fetch separately, and write it to a temp file the subagents read.
 
-- Existing PR/MR feedback, so no lens relitigates settled discussion. Detect the forge from `jj git remote list` (fall back to `git remote get-url origin` only if `jj` is unavailable).
-  - **GitHub** (`gh`), from the bookmark's branch or with an explicit `<number>`:
+- Existing PR/MR feedback, so no lens relitigates settled discussion. Detect the forge from the `origin` remote's URL.
+  - **GitHub** (`gh`), from the range's branch or with an explicit `<number>`:
     ```bash
     gh pr view [<number>] --json number,url,title,state,body,reviews,reviewThreads,comments
     gh api repos/{owner}/{repo}/pulls/{number}/comments
@@ -82,10 +70,10 @@ Fetch what every lens would otherwise fetch separately, and write it to a temp f
     glab mr view [<iid>] --comments
     ```
 - The project's reviewer checklist, if there is one: a **`REVIEW.md`** at the repo root. Note its path for the subagents rather than reading it yourself.
-- Related work on the wiki's board, so no lens reviews the diff blind to what teammates are building or just rebuilt. Run this when `command -v friday` succeeds and the repo's name (the last segment of its remote URL, without `.git`) is a key of `repos` in the vault's `.friday/config.json`:
+- Related work on the wiki's board, so no lens reviews the diff blind to what teammates are building or just rebuilt. Run this when `command -v friday` succeeds and the repo's name (the last segment of its remote URL, without `.git`) is a key of `repos` in the vault's `.friday/config.json`. Write the range's changed file paths, one per line, to a temp file (`mktemp`), then:
   ```bash
-  jj diff -r '<revset>' --name-only | friday domains --repo <name> --paths -
-  doms=$(jj diff -r '<revset>' --name-only | friday domains --repo <name> --paths - --names)
+  friday domains --repo <name> --paths - < <paths-file>
+  doms=$(friday domains --repo <name> --paths - --names < <paths-file>)
   [ -n "$doms" ] && friday list --domain "$doms" --recent 30d
   ```
   The first prints the domains the diff hits and the wiki pages to read (paths under the vault root it names); the third prints the open issues in those domains and those finished in the last 30 days, with assignee and title. Copy both outputs into the scratch file under a `## Related work` heading. Do not read the pages or the issues yourself; that is the Related work lens's job. If `friday` is missing, the repo has no domains, or the lookup returns nothing, write that under the heading and do not pick the lens.
@@ -95,9 +83,9 @@ Fetch what every lens would otherwise fetch separately, and write it to a temp f
 
 Choose **2 to 6 lenses** for this diff. One is always the generalist. Pick the rest from the catalog below by matching the diff's actual shape from step 2, and don't pick a lens whose trigger the diff doesn't hit. Six focused agents on a two-line change is waste; three on a 40-file stack is a miss. Every lens agent starts near 90k tokens of context before it reads a line, so each extra lens has a real cost.
 
-Sizing guide, by changed lines in the `--stat` total: under 50 → generalist + 1. Single change up to a few hundred lines → generalist + 2. Multi-file feature → generalist + 3 or 4. Large or cross-cutting stack → generalist + 5, or fan out per change ID with a smaller lens set each.
+Sizing guide, by changed lines in the `--stat` total: under 50 → generalist + 1. Single change up to a few hundred lines → generalist + 2. Multi-file feature → generalist + 3 or 4. Large or cross-cutting stack → generalist + 5, or fan out per commit with a smaller lens set each.
 
-**Re-review.** When this conversation already reviewed an earlier head of the same change, review only what moved: `jj interdiff --from <reviewed-commit> --to <new-commit>`, sized by the guide above on that delta's line count. Name the reviewed commit in the base prompt so the lenses read the delta, and pass the earlier report's findings so they check whether each fix landed. A full re-review is for a rewrite, not for follow-up fixes.
+**Re-review.** When this conversation already reviewed an earlier head of the same change, review only what moved: the diff between the reviewed commit's changes and the new commit's changes (not the plain tree diff, which also carries whatever a rebase brought in), sized by the guide above on that delta's line count. Name the reviewed commit in the base prompt so the lenses read the delta, and pass the earlier report's findings so they check whether each fix landed. A full re-review is for a rewrite, not for follow-up fixes.
 
 **Lens catalog** (trigger → lens):
 
@@ -124,8 +112,8 @@ Tell the user which lenses you picked, in one line, before dispatching.
 - Use the `Agent` tool, subagent type `general-purpose` (or a dedicated code-review agent if one is configured).
 - **Issue every lens agent in a single message so they run concurrently.**
 - Each lens agent gets the same base prompt plus its own focus. The base prompt must include:
-  - The resolved revset and the change IDs from step 2.
-  - Instructions to read the full diff for each change (`jj show <change-id>`), not filenames or descriptions alone, and to cite **Jujutsu change IDs**, never git commit hashes.
+  - The resolved range and the revision ids from step 2.
+  - Instructions to read the full diff for each commit, not filenames or descriptions alone, and to cite the revision ids from step 2.
   - The scratch-file path from step 3, with instructions to read it first and to skip anything already raised by a human reviewer, **including in resolved threads**. If the lens would reinforce or push back on an existing thread, it names the thread ("agree with X's comment on `<file>:<line>`") rather than restating it as a fresh finding.
   - The `REVIEW.md` path if one exists, to be applied as the project's authoritative checklist, citing the relevant section (for example "§2.4") in any finding it drives.
   - The evidence bar, verbatim: **a finding needs a concrete failure it causes.** Name the input, state, or sequence that triggers it and what goes wrong. If it can't be demonstrated from the diff and the surrounding code, drop it. "Could be a problem" is not a finding.
@@ -133,7 +121,7 @@ Tell the user which lenses you picked, in one line, before dispatching.
   - No praise. Do not report what the change does well; report only findings, questions, and coverage.
   - The return format below.
 - Each lens agent returns, as its final message:
-  - **Findings** - each with severity (`blocker` / `major` / `minor` / `nit`), change ID, `file:line`, the concrete failure, and a one-line confidence note ("verified by reading X" vs "inferred from the diff").
+  - **Findings** - each with severity (`blocker` / `major` / `minor` / `nit`), revision id, `file:line`, the concrete failure, and a one-line confidence note ("verified by reading X" vs "inferred from the diff").
   - **Questions for the author** - hidden assumptions, unclear intent, missing context. Kept separate from findings and unclassified by severity.
   - **Coverage note** - what the lens looked at, and anything it left to another lens.
 - While the subagents run, do not start reviewing the diff yourself.
@@ -185,8 +173,8 @@ Do not run a second round. If a new finding is a `blocker`, say in the report th
 
 Present a single merged review, not a pile of per-lens reports:
 
-- Header: revset reviewed, change count, PR/MR link if any, lenses run, cross-examination tally (examined, upheld, downgraded, refuted, new), overall recommendation (`approve`, `approve with follow-ups`, or `changes required`).
-- Findings grouped by severity, each tied to a change ID and `file:line`. Lead with blockers and caveats.
+- Header: range reviewed, commit count, PR/MR link if any, lenses run, cross-examination tally (examined, upheld, downgraded, refuted, new), overall recommendation (`approve`, `approve with follow-ups`, or `changes required`).
+- Findings grouped by severity, each tied to a revision id and `file:line`. Lead with blockers and caveats.
 - No praise. Do not add positive callouts, even if a caller's instructions offer a praise label; leave that label unused.
 - Questions section.
 - Unresolved existing review threads that block approval.
@@ -194,10 +182,8 @@ Present a single merged review, not a pile of per-lens reports:
 
 Don't silently rewrite a subagent's finding into something it didn't say. Sharpening the wording is fine; changing the claim is not.
 
-Then record the review: `python3 <this skill's folder>/ledger.py record <change-id>... --lenses <names> --verdict <recommendation>`, with every change reviewed. Add `--report <path>` when the review was written to a file. An interrupted or partial review is not recorded.
+Then record the review: `python3 <this skill's folder>/ledger.py record <id>... --lenses <names> --verdict <recommendation>`, with every commit reviewed. Add `--report <path>` when the review was written to a file. An interrupted or partial review is not recorded.
 
 ## Notes
 
-- The review is **always** delegated, and always to more than one subagent. Never produce the review inline, regardless of how small the diff looks.
-- Git is a fallback only if `jj` is unavailable in this repo.
-- For *fix-it* output (apply changes, not just report them), use `/simplify` instead.
+- The review is **always** delegated, and always to more than one subagent. Never produce the review inline, regardless of how small the diff looks.- For *fix-it* output (apply changes, not just report them), use `/simplify` instead.

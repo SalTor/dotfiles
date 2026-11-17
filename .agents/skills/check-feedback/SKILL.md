@@ -1,6 +1,6 @@
 ---
 name: check-feedback
-description: Pull the latest PR/MR feedback for a Jujutsu revset and report what's new, unresolved, and actionable — adapting to whether it's your own PR (triage feedback to address) or someone else's you're re-reviewing (what changed since your last review, plus an approval verdict)
+description: Pull the latest PR/MR feedback for a branch or revision and report what's new, unresolved, and actionable — adapting to whether it's your own PR (triage feedback to address) or someone else's you're re-reviewing (what changed since your last review, plus an approval verdict)
 ---
 
 # check-feedback - Pull and review PR/MR feedback
@@ -21,22 +21,18 @@ Detect the mode automatically in step 4 by comparing the authenticated user to t
 ## Usage
 
 ```text
-/check-feedback [revset|number]
+/check-feedback [revision|number]
 ```
 
 Examples:
-- `/check-feedback` → infer PR/MR from the bookmark on `@` (or the nearest ancestor with a tracked bookmark)
-- `/check-feedback @-` → use the bookmark on the parent change
-- `/check-feedback nwr` → use the bookmark on change `nwr`
+- `/check-feedback` → infer PR/MR from the branch on the current revision (or the nearest ancestor with a pushed branch)
+- `/check-feedback <revision>` → use the branch on that revision
 - `/check-feedback 1234` → use PR/MR number `1234` directly
 
 ## Workflow
 
 1. **Detect forge**
-   ```bash
-   jj git remote list
-   ```
-   - Fall back to `git remote get-url origin` only if `jj` is unavailable.
+   - Read the `origin` remote's URL.
    - GitHub host → use `gh`.
    - GitLab host → use `glab`.
    - Verify auth before fetching:
@@ -46,36 +42,23 @@ Examples:
 
 2. **Sync local state with origin**
 
-   Your working copy may be stale: the author can push new commits after you last pulled, leaving `@`'s parent on a commit that no longer matches the PR head. The tell is inline threads reported as *outdated* against an anchor you reviewed. Refresh before reading feedback so the cross-check in step 7 runs against the code reviewers actually see.
-   ```bash
-   jj git fetch
-   ```
-   - This updates remote-tracking bookmarks (e.g. `<bookmark>@origin`) without touching your working copy.
-   - If `@` (or its nearest bookmarked ancestor) is now behind `<bookmark>@origin`, move onto the fetched head:
-     ```bash
-     jj new <bookmark>@origin
-     ```
-   - Only move the working copy when it's empty / has no in-progress edits to preserve. If `@` carries uncommitted work, leave it put and instead inspect the PR head by revision (`<bookmark>@origin`) in step 7 rather than relocating.
-   - Git fallback (only if `jj` is unavailable): `git fetch origin`, and `git switch`/`git checkout` only when the tree is clean.
+   Your working copy may be stale: the author can push new commits after you last pulled, leaving your local checkout on a commit that no longer matches the PR head. The tell is inline threads reported as *outdated* against an anchor you reviewed. Refresh before reading feedback so the cross-check in step 7 runs against the code reviewers actually see.
+   - Fetch from `origin`. This updates the remote-tracking branch without touching your working copy.
+   - If the local checkout is now behind the fetched PR head, move onto the fetched head.
+   - Only move the working copy when it has no in-progress edits to preserve. If it carries uncommitted work, leave it put and instead inspect the PR head by its remote-tracking ref in step 7 rather than relocating.
 
 3. **Resolve the PR/MR number**
    - If the user passed a bare number, use it.
-   - Otherwise resolve from the revset:
-     ```bash
-     # Find the bookmark on the target rev (default @)
-     jj log -r '<rev>' --no-graph -T 'bookmarks ++ "\n"'
-     ```
-     - If no bookmark on the rev, walk back to the nearest ancestor with one:
+   - Otherwise resolve from the revision:
+     - Find the branch on the target revision (default: the current one).
+     - If there is no branch on it, walk back to the nearest ancestor with one.
+     - With a branch name, look up the PR/MR:
        ```bash
-       jj log -r '::<rev> & bookmarks()' --no-graph -T 'change_id.short() ++ " " ++ bookmarks ++ "\n"'
-       ```
-     - With a bookmark name, look up the PR/MR:
-       ```bash
-       gh pr list --head <bookmark> --state all --json number,url,state,title
+       gh pr list --head <branch> --state all --json number,url,state,title
        # or
-       glab mr list --source-branch <bookmark> --all
+       glab mr list --source-branch <branch> --all
        ```
-   - If nothing matches, report that no PR/MR exists for the revset and stop. Don't guess.
+   - If nothing matches, report that no PR/MR exists for the revision and stop. Don't guess.
 
 4. **Determine your role — author or reviewer**
 
@@ -145,15 +128,11 @@ Examples:
    - **Reviewer mode** — split threads by *who* opened them: **your** prior comments (is each now addressed by a later commit? that's the point of re-checking) vs. **other reviewers'** threads (context for your verdict). Also flag threads opened since your last-review timestamp from step 4.
 
 7. **Cross-check against the current diff**
-   - For unresolved threads tied to a file/line, check whether the current code at that location still matches what the reviewer was looking at. Inspect the fetched PR head, not a possibly-stale local rev:
-     ```bash
-     jj show <bookmark>@origin -- <path>
-     ```
+   - For unresolved threads tied to a file/line, check whether the current code at that location still matches what the reviewer was looking at. Read the file at the fetched PR head, not at a possibly-stale local revision.
    - If the code has changed since the comment, note it as "possibly addressed — confirm" rather than "outstanding". Don't claim a thread is fixed unless the diff clearly addresses the specific ask.
-   - **Reviewer mode — show what changed since your last review.** Diff the PR head against your last-reviewed anchor commit from step 4 so you review the delta, not the whole PR again:
+   - **Reviewer mode — show what changed since your last review.** Diff the PR head against your last-reviewed anchor commit from step 4 so you review the delta, not the whole PR again. Diff locally from `<last-reviewed-oid>` to the fetched PR head, or, if the commits aren't local:
      ```bash
-     jj diff --from <last-reviewed-oid> --to <bookmark>@origin
-     # or, if the commits aren't local: gh api repos/{owner}/{repo}/compare/<oid>...<head-oid>
+     gh api repos/{owner}/{repo}/compare/<oid>...<head-oid>
      ```
      Use this delta to judge whether your prior comments were addressed and whether the new changes introduce anything worth raising.
 
@@ -214,7 +193,7 @@ Examples:
 
 - **Report only.** In reviewer mode, *recommending* whether to approve (step 9) is in scope; *acting* is not — do not submit an APPROVE/request-changes review, merge, post replies, resolve threads, push commits, or edit code. In author mode there's no verdict at all. If the user wants to act, point them at `/simplify` (apply fixes), `/post-feedback` (post review comments), or have them reply/approve/resolve directly.
 - **Mode detection is a default, not a lock.** It's derived from PR authorship (step 4). If the user's framing contradicts it (e.g. "check what's left on my PR" when they're technically a co-author, or "re-review Dana's PR" on a PR of record they authored), follow the user's framing and note the mismatch.
-- Cite **Jujutsu change IDs** when referring to local changes, and **PR/MR comment URLs or file:line anchors** when referring to feedback — so the user can click straight to either side.
+- Cite **revision ids** when referring to local changes, and **PR/MR comment URLs or file:line anchors** when referring to feedback — so the user can click straight to either side.
 - Resolution state on GitHub lives on `reviewThreads[].isResolved`; the older `comments` endpoint doesn't carry it. Use `gh pr view --json reviewThreads` as the source of truth for resolved-vs-not — **but some `gh` versions reject `reviewThreads` as an unknown `--json` field.** When that happens, drop it from the `gh pr view` call and fetch threads via GraphQL instead:
   ```bash
   gh api graphql -f query='{ repository(owner:"OWNER", name:"REPO") {
@@ -225,4 +204,3 @@ Examples:
 - `reviewDecision` (`gh pr view --json reviewDecision`) gives the merge-gating state (`APPROVED` / `CHANGES_REQUESTED` / `REVIEW_REQUIRED`) in one field — use it for the step-9 verdict's gating caveat.
 - `reviews`/`reviewDecision` cover only the **formal-review channel**. Reviewers routinely leave actionable feedback as plain top-level comments (`comments`) — always diff those by timestamp too; don't gate "what's new" on review-state change. `updatedAt` advancing without a new review is the tell that comment or thread activity is what changed.
 - Pagination matters on busy PRs — use `--paginate` on `gh api` calls.
-- Git is a fallback only if `jj` is unavailable in the repo.

@@ -89,12 +89,12 @@ This locks in the wiring the PR hinges on (harness-first workflow, CLAUDE.md).
 ## Usage
 
 ```text
-/post-feedback [revset|number]
+/post-feedback [revision|number]
 ```
 
 Examples:
-- `/post-feedback` → infer the PR/MR from the bookmark on `@` (or nearest ancestor with a tracked bookmark)
-- `/post-feedback @-` → use the bookmark on the parent change
+- `/post-feedback` → infer the PR/MR from the branch on the current revision (or nearest ancestor with a pushed branch)
+- `/post-feedback <revision>` → use the branch on that revision
 - `/post-feedback 1234` → post to PR/MR number `1234` directly
 
 If the feedback itself isn't already in the conversation, ask the user for it (or run `/review` first).
@@ -102,10 +102,7 @@ If the feedback itself isn't already in the conversation, ask the user for it (o
 ## Workflow
 
 1. **Detect forge**
-   ```bash
-   jj git remote list
-   ```
-   - Fall back to `git remote get-url origin` only if `jj` is unavailable.
+   - Read the `origin` remote's URL.
    - GitHub host → use `gh`.
    - GitLab host → use `glab`.
    - Verify auth before posting:
@@ -115,19 +112,14 @@ If the feedback itself isn't already in the conversation, ask the user for it (o
 
 2. **Resolve the PR/MR number** (same resolution as `/check-feedback`)
    - If the user passed a bare number, use it.
-   - Otherwise resolve from the revset:
-     ```bash
-     jj log -r '<rev>' --no-graph -T 'bookmarks ++ "\n"'
-     ```
-     - If no bookmark on the rev, walk back to the nearest ancestor with one:
+   - Otherwise resolve from the revision:
+     - Find the branch on the target revision (default: the current one).
+     - If there is no branch on it, walk back to the nearest ancestor with one.
+     - Map the branch to a PR/MR:
        ```bash
-       jj log -r '::<rev> & bookmarks()' --no-graph -T 'change_id.short() ++ " " ++ bookmarks ++ "\n"'
-       ```
-     - Map the bookmark to a PR/MR:
-       ```bash
-       gh pr list --head <bookmark> --state all --json number,url,state,title
+       gh pr list --head <branch> --state all --json number,url,state,title
        # or
-       glab mr list --source-branch <bookmark> --all
+       glab mr list --source-branch <branch> --all
        ```
    - If nothing matches, report that no PR/MR exists and stop. Don't guess.
 
@@ -213,5 +205,4 @@ If the feedback itself isn't already in the conversation, ask the user for it (o
 - A single bad inline anchor (line that doesn't exist at head) rejects the *entire* review on GitHub. Verify anchors against `headRefOid`, and demote anything stale into the summary.
 - Multi-line GitHub comments: include both `start_line` and `line` (and matching `side`/`start_side`).
 - Use the review API (`/pulls/<n>/reviews`) to post inline + summary atomically rather than firing many `/pulls/<n>/comments` calls.
-- Cite **Jujutsu change IDs** for local changes and **PR/MR URLs** for posted feedback so the user can click straight to either side.
-- Git is a fallback only if `jj` is unavailable in the repo.
+- Cite **revision ids** for local changes and **PR/MR URLs** for posted feedback so the user can click straight to either side.
