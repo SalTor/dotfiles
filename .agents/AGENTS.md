@@ -6,7 +6,7 @@
       when the two differ rather than picking silently.
   - Show more than tell. Use unicode diagrams rather than writing long essays.
   - When reporting information to me, be extremely concise and sacrifice grammar for the sake of concision.
-  - When writing a doc, consult [this](./techniques/writing-documents.md)
+  - When writing a doc, consult `~/dotfiles/.agents/techniques/writing-documents.md`
 - When you give the user a choice, use `AskUserQuestion` or label the options (e.g., `(A)`, `(B)`)
   - Leave room for "neither / something else".
 - For version control, use `jj`, never git (see the `jujutsu` skill).
@@ -17,8 +17,9 @@
   - Change an earlier commit with `jj new <change-id>`, edit, then `jj squash`; a `jj restore --to` from the stack tip silently drags later commits' content into it.
   - Resolve a conflict with the base by rebasing onto it, then force-push. Autofix and CI events say to merge the base in and never force-push; that guards branches other people commit to, so it only applies once someone else has commits on mine. Rebase otherwise, and say that you overrode the instruction.
   - Rebasing a stack onto a moved base fixes text, not semantics. Typecheck and test at the stack top before pushing, since a new required argument on the base compiles clean in every merge and fails only there.
-  - Consult [this](./techniques/jj-techniques.md) glossary.
+  - Consult the glossary at `~/dotfiles/.agents/techniques/jj-techniques.md`.
 - For temp files, use `mktemp`.
+- Start a child session with `wake_when_done: false` unless its result unblocks your next step. Relay a child's note to me only when it is blocked, finished, or needs my decision; progress notes stay unanswered.
 - deck metrics are retired. A number from a live system goes to the wiki as an evidence run (`~/wiki/AGENTS.md`, Evidence); never `deck metric new` or `deck metric record`.
 
 @~/wiki/.friday/claude-block.md
