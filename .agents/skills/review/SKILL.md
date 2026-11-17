@@ -47,6 +47,12 @@ The top-level agent does steps 1-4, the routing in step 6, and steps 7-8. It doe
   jj log -r '<revset>'
   ```
 - If empty or invalid, report that and stop. Don't dispatch subagents for nothing.
+- Check which changes were already reviewed. Run `python3 <this skill's folder>/ledger.py check <change-id>...` with each change ID. It prints one status per change:
+  - `reviewed`: the same diff was reviewed and the base has not changed any file it touches. Drop the change from the review.
+  - `stale-base`: the same diff was reviewed, but the base has since changed files it touches. Review it again, and tell the lenses that the diff was already reviewed and the risk is in how it meets the new base.
+  - `edited`: an earlier version was reviewed. Review it, and point the lenses at what changed since the reviewed commit the line names (`jj interdiff --from <old> --to <change-id>`).
+  - `new`: review it.
+- If every change is `reviewed`, report that with the dates and lenses from the ledger, and stop unless the user asks for a fresh review.
 
 ### 2. Enumerate the stack and survey the diff shape
 
@@ -187,6 +193,8 @@ Present a single merged review, not a pile of per-lens reports:
 - If nothing survived the merge, say so explicitly, and name the lenses that ran so "no findings" reads as coverage rather than silence.
 
 Don't silently rewrite a subagent's finding into something it didn't say. Sharpening the wording is fine; changing the claim is not.
+
+Then record the review: `python3 <this skill's folder>/ledger.py record <change-id>... --lenses <names> --verdict <recommendation>`, with every change reviewed. Add `--report <path>` when the review was written to a file. An interrupted or partial review is not recorded.
 
 ## Notes
 
