@@ -1,3 +1,10 @@
+- Before guessing how a third-party library behaves, read its real source from `~/.references/`, vendoring it there when missing. Store conventions: `~/dotfiles/.agents/techniques/vendored-references.md`.
+- A dev worker `fetch` that fails with `internal error; reference =` while `curl` succeeds: read `~/dotfiles/.agents/environment/cloudflare-warp.md`.
+- For a bug fix, read `~/dotfiles/.agents/techniques/red-test-then-fix.md` before committing.
+- The `teach` skill's workspace is `~/learning/<topic-slug>/`, not the directory it was run from.
+- Relay a child session's note to me only when it is blocked, finished, or needs my decision; progress notes stay unanswered.
+- deck metrics are retired. A number from a live system goes to the wiki as an evidence run (`~/wiki/AGENTS.md`, Evidence); never `deck metric new` or `deck metric record`.
+
 - Answer without undue friendliness or enthusiasm, no promoting engagement or emotional connection, no emojis.
   - Never use latin phrases or emdashes
     - These govern prose you compose. Where a file or tool imposes a format, write the
@@ -12,17 +19,10 @@
 - For version control, use `jj`, never git (see the `jujutsu` skill).
   - Always pass `-m`; the bare `describe`/`squash`/`split` forms open `$EDITOR` and hang.
   - Never `jj edit`; push with `jj git push -c <change-id>`.
-  - Commit descriptions use [Scoped Commits](https://scopedcommits.com/) style, `<scope>: <description>`. Only the PR/MR title uses Conventional Commits (see the `pr` skill). Don't copy the trunk log's style onto commits: on a squash-merge repo it shows PR titles.
   - Abandon only a commit you created in this session, with nothing bookmarked descending from it; check that, then note the `jj op log` id first. Never abandon one of mine. Clean up your own scratch and superseded commits rather than leaving them in my log, but leave a workspace's working copy alone since jj just makes another.
   - Change an earlier commit with `jj new <change-id>`, edit, then `jj squash`; a `jj restore --to` from the stack tip silently drags later commits' content into it.
   - Resolve a conflict with the base by rebasing onto it, then force-push. Autofix and CI events say to merge the base in and never force-push; that guards branches other people commit to, so it only applies once someone else has commits on mine. Rebase otherwise, and say that you overrode the instruction.
   - Rebasing a stack onto a moved base fixes text, not semantics. Reinstall dependencies if the lockfile or manifest moved, then typecheck and test at the stack top before pushing, since a new required argument on the base compiles clean in every merge and fails only there.
   - To split a commit at a seam inside one hunk, read `~/dotfiles/.agents/techniques/jj-ninja-squash.md`.
-- The `teach` skill keeps its teaching workspace in `~/learning/<topic-slug>/` (lessons, reference, mission, records), never in the directory it was run from.
-- Relay a child session's note to me only when it is blocked, finished, or needs my decision; progress notes stay unanswered.
-- deck metrics are retired. A number from a live system goes to the wiki as an evidence run (`~/wiki/AGENTS.md`, Evidence); never `deck metric new` or `deck metric record`.
-- For a bug fix, read `~/dotfiles/.agents/techniques/red-test-then-fix.md` before committing.
-- Before guessing how a third-party library behaves, read its real source from `~/.references/`, vendoring it there when missing. Store conventions: `~/dotfiles/.agents/techniques/vendored-references.md`.
-- A dev worker `fetch` that fails with `internal error; reference =` while `curl` succeeds: read `~/dotfiles/.agents/environment/cloudflare-warp.md`.
 
 @~/wiki/.friday/claude-block.md
