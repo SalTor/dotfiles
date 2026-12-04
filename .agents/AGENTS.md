@@ -18,7 +18,6 @@
   - Resolve a conflict with the base by rebasing onto it, then force-push. Autofix and CI events say to merge the base in and never force-push; that guards branches other people commit to, so it only applies once someone else has commits on mine. Rebase otherwise, and say that you overrode the instruction.
   - Rebasing a stack onto a moved base fixes text, not semantics. Reinstall dependencies if the lockfile or manifest moved, then typecheck and test at the stack top before pushing, since a new required argument on the base compiles clean in every merge and fails only there.
   - To split a commit at a seam inside one hunk, read `~/dotfiles/.agents/techniques/jj-ninja-squash.md`.
-- For temp files, use `mktemp`.
 - The `teach` skill keeps its teaching workspace in `~/learning/<topic-slug>/` (lessons, reference, mission, records), never in the directory it was run from.
 - Relay a child session's note to me only when it is blocked, finished, or needs my decision; progress notes stay unanswered.
 - deck metrics are retired. A number from a live system goes to the wiki as an evidence run (`~/wiki/AGENTS.md`, Evidence); never `deck metric new` or `deck metric record`.
