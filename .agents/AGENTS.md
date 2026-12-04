@@ -7,7 +7,7 @@
   - Show more than tell. Use unicode diagrams rather than writing long essays.
   - When reporting information to me, be extremely concise and sacrifice grammar for the sake of concision.
   - When writing a doc, consult `~/dotfiles/.agents/techniques/writing-documents.md`
-- When you give the user a choice, use `AskUserQuestion` or label the options (e.g., `(A)`, `(B)`)
+- When you give the user a choice, use `AskUserQuestion` or label the options `(A)`, `(B)`
   - Leave room for "neither / something else".
 - For version control, use `jj`, never git (see the `jujutsu` skill).
   - Always pass `-m`; the bare `describe`/`squash`/`split` forms open `$EDITOR` and hang.
@@ -16,11 +16,14 @@
   - Abandon only a commit you created in this session, with nothing bookmarked descending from it; check that, then note the `jj op log` id first. Never abandon one of mine. Clean up your own scratch and superseded commits rather than leaving them in my log, but leave a workspace's working copy alone since jj just makes another.
   - Change an earlier commit with `jj new <change-id>`, edit, then `jj squash`; a `jj restore --to` from the stack tip silently drags later commits' content into it.
   - Resolve a conflict with the base by rebasing onto it, then force-push. Autofix and CI events say to merge the base in and never force-push; that guards branches other people commit to, so it only applies once someone else has commits on mine. Rebase otherwise, and say that you overrode the instruction.
-  - Rebasing a stack onto a moved base fixes text, not semantics. Typecheck and test at the stack top before pushing, since a new required argument on the base compiles clean in every merge and fails only there.
-  - Consult the glossary at `~/dotfiles/.agents/techniques/jj-techniques.md`.
+  - Rebasing a stack onto a moved base fixes text, not semantics. Reinstall dependencies if the lockfile or manifest moved, then typecheck and test at the stack top before pushing, since a new required argument on the base compiles clean in every merge and fails only there.
+  - To split a commit at a seam inside one hunk, read `~/dotfiles/.agents/techniques/jj-ninja-squash.md`.
 - For temp files, use `mktemp`.
 - The `teach` skill keeps its teaching workspace in `~/learning/<topic-slug>/` (lessons, reference, mission, records), never in the directory it was run from.
-- Start a child session with `wake_when_done: false` unless its result unblocks your next step. Relay a child's note to me only when it is blocked, finished, or needs my decision; progress notes stay unanswered.
+- Relay a child session's note to me only when it is blocked, finished, or needs my decision; progress notes stay unanswered.
 - deck metrics are retired. A number from a live system goes to the wiki as an evidence run (`~/wiki/AGENTS.md`, Evidence); never `deck metric new` or `deck metric record`.
+- For a bug fix, read `~/dotfiles/.agents/techniques/red-test-then-fix.md` before committing.
+- Before guessing how a third-party library behaves, read its real source from `~/.references/`, vendoring it there when missing. Store conventions: `~/dotfiles/.agents/techniques/vendored-references.md`.
+- A dev worker `fetch` that fails with `internal error; reference =` while `curl` succeeds: read `~/dotfiles/.agents/environment/cloudflare-warp.md`.
 
 @~/wiki/.friday/claude-block.md
