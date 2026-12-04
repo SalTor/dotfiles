@@ -35,3 +35,5 @@ agent_skills/
 .agents/skills/synced/
 # Skills removed through the app land here
 .agents/skills/.trash/
+# Company skills live in ~/code/llm-skills and are symlinked in; the link is machine-local
+.agents/skills/query-db
