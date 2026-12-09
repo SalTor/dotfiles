@@ -101,17 +101,19 @@ CD = re.compile(r"""(?:^|[;&|(\n])\s*cd\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|()]+))"
 
 
 def check_dirs(command, cwd):
-    """{kind: directory the check ran in}, following `cd` and `( … )` in the command.
+    """{kind: [each directory the check ran in]}, following `cd` and `( … )` in the command.
 
     The payload's cwd is the session's folder: a check run as `(cd other && pnpm lint)`
     ran in `other`, and that is the repo whose content it checked.
     """
     cds = {m.start(): m for m in CD.finditer(command)}
-    matches = sorted((m.start(), kind) for kind, rx in KINDS for m in [rx.search(command)] if m)
+    matches = sorted((m.start(), kind) for kind, rx in KINDS for m in rx.finditer(command))
     dirs, stack, here = {}, [], cwd
     for i, ch in enumerate(command):
         while matches and matches[0][0] == i:
-            dirs[matches.pop(0)[1]] = here
+            seen = dirs.setdefault(matches.pop(0)[1], [])
+            if here not in seen:
+                seen.append(here)
         m = cds.get(i)
         # the cd match starts at its separator, which may itself be the `(` handled below
         if ch == "(":
@@ -145,14 +147,16 @@ def post(payload):
         if FAILED_OUTPUT.search(output_of(response)):
             return
         dirs = check_dirs(command, cwd)
+        filed = set()
         for kind in kinds:
-            where = dirs.get(kind, cwd)
-            root, key = repo_key(where if os.path.isdir(where) else cwd)
-            if not key:
-                continue
-            append({"type": "pass", "repo": root, "key": key, "kind": kind,
-                    "command": command[:300], "session": payload.get("session_id"),
-                    "time": int(time.time())})
+            for where in dirs.get(kind, [cwd]):
+                root, key = repo_key(where if os.path.isdir(where) else cwd)
+                if not key or (root, kind) in filed:
+                    continue
+                filed.add((root, kind))
+                append({"type": "pass", "repo": root, "key": key, "kind": kind,
+                        "command": command[:300], "session": payload.get("session_id"),
+                        "time": int(time.time())})
     elif tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
         path = inp.get("file_path") or inp.get("notebook_path") or ""
         if not CODE_FILE.search(path):
