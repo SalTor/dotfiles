@@ -87,7 +87,6 @@ back = ["util", "exec", "--", "bash", "-c", """
 """, "jj-back"]
 
 sudo = ["--ignore-immutable"]
-pr = ["util", "exec", "--", "jj-vine"]
 
 [revsets]
 log = "stack() | trunk()"
