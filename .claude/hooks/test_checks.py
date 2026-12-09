@@ -90,6 +90,14 @@ class ChecksHook(unittest.TestCase):
         self.bash(f"pnpm lint && (cd {self.other} && pnpm test)")
         self.assertEqual(sorted(self.passes()), sorted([(self.home, "lint"), (self.other, "test")]))
 
+    def test_same_check_in_several_workspaces_is_filed_in_each(self):
+        third = git_repo(self.tmp.name, "third-workspace")
+        self.edit(self.other)
+        self.edit(third)
+        self.bash(f"(cd {self.other} && pnpm lint); (cd {third} && pnpm lint)")
+        self.assertEqual(sorted(self.passes()), sorted([(self.other, "lint"), (third, "lint")]))
+        self.assertEqual(self.stop(), "")
+
     def test_cd_relative_to_the_session_folder(self):
         self.edit(self.other)
         self.bash("cd ../other-workspace && pnpm lint")
