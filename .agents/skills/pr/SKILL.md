@@ -1,6 +1,6 @@
 ---
 name: pr
-description: Create a pull/merge request (GitHub or GitLab), or mark a draft one ready for review
+description: Create a pull/merge request (GitHub or GitLab), write or rewrite its description, or mark a draft one ready for review
 ---
 
 # pr - Create a Pull/Merge Request
@@ -88,6 +88,15 @@ Examples:
    - Match their scale. Three bullets of notes make a three-bullet Summary. Do not pad to fill headings; leave inapplicable template sections empty or drop them.
    - Flag your additions. When the draft asserts something the user did not say — a risk, a rollback note, a claim about behavior — point it out when you show them the draft so they can correct it.
    - This governs the PR/MR body only. It is not license to rewrite commit descriptions (see step 4).
+   - Shape: apply `~/dotfiles/.agents/techniques/writing-documents.md`, and match the length of the example for this PR's type in `~/code/tone-of-voice/pr-descriptions/` (`fix.md`, `feat.md`, `refactor.md`, `chore.md`).
+
+9a. **Make the body skimmable**
+   - Each section's first line answers its heading.
+   - One fact per line. A paragraph runs two lines at most; anything longer becomes bullets or gets cut.
+   - Several cases or issues go in a table (case → result, issue → browser), not a sentence.
+   - The mechanism (root cause, library internals, alternatives rejected) lives in the commit message and the docs. The body gives it one line and a link.
+   - Run the draft through the patterns in `~/dotfiles/.agents/skills/unslop/SKILL.md` (only the user can invoke that skill, so read the file and apply it).
+   - Done when a reviewer who reads only the headings and each section's first line knows what changed, why, and what is unproven.
 
 10. **Create PR/MR**
     - Ask for base branch if not provided.
@@ -110,7 +119,9 @@ Examples:
       --description $'## Summary\n- item\n\n## Testing\n- command'
     ```
 
-11. **If body renders incorrectly, update it in-place**
+11. **Change an existing body in place**
+    - Any change to the body (a rewrite, a cleanup, a fix after the code changed): run steps 8, 9 and 9a on the new text first.
+    - Also the fix when the body renders incorrectly.
     - GitHub:
       ```bash
       gh pr edit <number> --body $'...'
@@ -124,9 +135,4 @@ Examples:
 
 - Review before the PR exists (step 3a). Twice a session opened a PR with lint, typecheck and tests green but no review, and the user had to ask for one.
 - Ask for the user's own description before drafting. A body written only from a diff describes what changed and guesses at why; their notes are the only reliable source of intent.
-- `gh pr create --body "text\nmore"` can render literal `\n`; use ANSI-C quotes or here-doc.
-- Use the same approach with `glab mr create --description` to keep formatting reliable.
-- When including code examples in the body, wrap in triple backticks.
-- Conventional Commits for the PR/MR title, Scoped Commits for commit descriptions.
-- Ask for base branch if not specified; default to `main` only when appropriate.
-- Prefer `docs/pull_request_template.md` (or the hyphenated variant) over GitHub defaults.
+- Skim-check every body (step 9a), rewrites included. A 514-word body that narrated the root cause in paragraphs read as a wall of text; the same content at 295 words, with tables and a one-line why, did not.
