@@ -24,5 +24,6 @@
   - Resolve a conflict with the base by rebasing onto it, then force-push. Autofix and CI events say to merge the base in and never force-push; that guards branches other people commit to, so it only applies once someone else has commits on mine. Rebase otherwise, and say that you overrode the instruction.
   - Rebasing a stack onto a moved base fixes text, not semantics. Reinstall dependencies if the lockfile or manifest moved, then typecheck and test at the stack top before pushing, since a new required argument on the base compiles clean in every merge and fails only there.
   - To split a commit at a seam inside one hunk, read `~/dotfiles/.agents/techniques/jj-ninja-squash.md`.
+  - When a skill or command prescribes a read-only git command that the git hook blocks, run its jj equivalent and treat that output as the git command's: `git show <rev>:<path>` is `jj file show -r <rev> <path>`, `git diff A...B` is `jj diff --from 'fork_point(A | B)' --to B`. This covers /code-review's REVIEW.md read.
 
 @~/wiki/.friday/claude-block.md
