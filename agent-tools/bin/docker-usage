@@ -1,0 +1,15 @@
+#!/bin/sh
+# Who fills Docker's disk (src/docker-usage). Node is named by path, as in bin/rules: a hook and
+# launchd both start without the login shell's PATH.
+PATH="$PATH:/usr/local/bin:/opt/homebrew/bin"
+export PATH
+node="$HOME/.local/share/mise/installs/node/24/bin/node"
+[ -x "$node" ] || { PATH="$PATH:$HOME/.local/share/mise/shims"; node=node; }
+if [ "$1" = hook ]; then
+  # most commands never name docker: skip starting node for those
+  input=$(cat)
+  case "$input" in *docker*|*"sam "*) ;; *) exit 0 ;; esac
+  printf '%s' "$input" | "$node" "$HOME/dotfiles/agent-tools/src/docker-usage/main.ts" "$@"
+  exit 0
+fi
+exec "$node" "$HOME/dotfiles/agent-tools/src/docker-usage/main.ts" "$@"
