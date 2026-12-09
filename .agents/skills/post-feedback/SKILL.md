@@ -145,7 +145,9 @@ If the feedback itself isn't already in the conversation, ask the user for it (o
 
 6. **Post — GitHub (`gh`)**
 
-   Post inline comments and the summary as a single review (atomic; groups everything under one submission). Build a JSON payload and pipe it to `gh api` — array fields via `-f`/`-F` flags are fragile, JSON input is reliable. `{owner}`/`{repo}` are auto-substituted by `gh`.
+   Post inline comments and the summary as a single review (atomic; groups everything under one submission). Build a JSON payload and pipe it to `gh api` — array fields via `-f`/`-F` flags are fragile, JSON input is reliable. `{owner}`/`{repo}` are auto-substituted by `gh` from the local git remote; in a jj workspace with no `.git`, write the slug out, `repos/<owner>/<repo>/...`, read from `jj git remote list`.
+
+   Re-run the step 3 `headRefOid` query just before posting. The head often moves between drafting and posting; if it changed, re-check every anchor against the new head and use the new SHA as `commit_id`.
 
    ```bash
    gh api --method POST repos/{owner}/{repo}/pulls/<number>/reviews --input - <<'JSON'
@@ -205,4 +207,5 @@ If the feedback itself isn't already in the conversation, ask the user for it (o
 - A single bad inline anchor (line that doesn't exist at head) rejects the *entire* review on GitHub. Verify anchors against `headRefOid`, and demote anything stale into the summary.
 - Multi-line GitHub comments: include both `start_line` and `line` (and matching `side`/`start_side`).
 - Use the review API (`/pulls/<n>/reviews`) to post inline + summary atomically rather than firing many `/pulls/<n>/comments` calls.
+- Comments drafted in tuicr: `tuicr review add` writes its session JSON under `~/Library/Application Support/tuicr/`. Inside the Bash sandbox that write fails with "Operation not permitted"; run it outside the sandbox.
 - Cite **revision ids** for local changes and **PR/MR URLs** for posted feedback so the user can click straight to either side.
