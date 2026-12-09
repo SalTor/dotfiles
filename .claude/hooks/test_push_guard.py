@@ -102,6 +102,24 @@ class PushGuard(unittest.TestCase):
     def test_blocks_a_bookmark_on_an_older_commit(self):
         self.assertBlocked("jj git push -b a-mark", DIFFER)
 
+    def change_id(self, rev):
+        return self.jj("log", "-r", rev, "--no-graph", "-T", "change_id.short(12)")
+
+    def test_names_the_parent_to_go_back_to_from_an_empty_working_copy(self):
+        self.assertBlocked("jj git push -b a-mark", f"`jj new {self.change_id('feat')}` to go back")
+
+    def test_names_the_working_copy_to_go_back_to_when_it_has_changes(self):
+        self.write("app.ts", "c\n")
+        self.assertBlocked("jj git push -b a-mark", f"`jj new {self.change_id('@')}` to go back")
+
+    def test_names_every_parent_to_go_back_to_from_an_empty_merge(self):
+        self.jj("new", "root()", "-m", "S")
+        self.write("side.ts", "s\n")
+        side = self.change_id("@")
+        self.jj("new", "feat", side)
+        self.assertBlocked("jj git push -b a-mark",
+                           f"`jj new {self.change_id('feat')} {side}` to go back")
+
     def test_blocks_an_older_commit_reached_through_cd_or_repository_flag(self):
         for command in (f"cd {self.repo} && jj git push -b a-mark",
                         f"jj -R {self.repo} git push -b a-mark",

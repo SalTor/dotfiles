@@ -217,10 +217,14 @@ def guard(command, cwd):
         return
     for kind, name, commit in sent_commits(here, args):
         if jj(["diff", "--summary", "--from", commit, "--to", "@"], here).stdout.strip():
+            back = jj(["log", "-r", "@", "--no-graph", "-T",
+                       'if(empty && !description, parents.map(|c| c.change_id().short(12))'
+                       '.join(" "), change_id.short(12))'], here).stdout.strip()
             raise Block(
                 f"Push blocked: this push sends {kind} {name} at {commit[:12]}, whose files differ "
                 "from @. The push gate typechecks and tests @, so it would not check what is "
-                f"sent.\nRun `jj new {commit[:12]}`, then push again.")
+                f"sent.\nRun `jj new {commit[:12]}`, then push again, then run `jj new {back}` "
+                "to go back to where you were.")
 
 
 def main():
