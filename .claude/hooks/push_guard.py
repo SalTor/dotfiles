@@ -33,6 +33,11 @@ LEAD_CD = re.compile(r"^\s*cd\s+(\"[^\"]*\"|'[^']*'|[^\s;&|]+)\s*&&\s*")
 TRAIL = re.compile(r"(\s+2>&1)?(\s*\|\s*(tail|head)(\s+-?\w+)*)?\s*$")
 TARGET = re.compile(r"^\s*(bookmark|tag): (\S+) \[(?:add to|move \w+ from \S+ to) ([0-9a-f]+)\]")
 FORM = "  [cd PATH &&] jj [-R PATH] git push ARGS [2>&1] [| tail -N]"
+NOT_A_PUSH = ("If this command doesn't push, it was read as one because it names jj and a push "
+              "word outside a -m/--message/--body/--title value; move that text into a file "
+              "(--body-file, `jj describe --stdin`).")
+# Values of these options are prose, not commands.
+MESSAGE_OPTS = {"-m", "--message", "--body", "--title", "--notes"}
 
 
 class Block(Exception):
@@ -93,23 +98,45 @@ def push_words(alias_map):
     return words
 
 
+def command_words(command):
+    """Words of the command, leaving out the values of message options."""
+    try:
+        toks = shlex.split(command, posix=True)
+    except ValueError:
+        toks = [command]
+    kept, skip = [], False
+    for t in toks:
+        if skip:
+            skip = False
+            continue
+        if t in MESSAGE_OPTS:
+            skip = True
+            continue
+        if any(t.startswith(o + "=") for o in MESSAGE_OPTS if o.startswith("--")):
+            continue
+        kept.append(t)
+    return [os.path.basename(w) for t in kept for w in re.findall(r"[^\s;&|()`'\"{}<>=]+", t)]
+
+
 def mentions_push(command, words):
-    toks = re.findall(r"[^\s;&|()`'\"{}<>=]+", command)
-    return "jj" in [os.path.basename(t) for t in toks] and bool(words & set(toks))
+    found = set(command_words(command))
+    return ("jj" in found and bool(words & found)) or bool(PUSHERS & found)
 
 
 def candidate_dirs(command, cwd):
     dirs = [cwd]
-    for m in re.finditer(r"(?:\bcd|\bpushd|-R|--repository)[\s=]+(\"[^\"]*\"|'[^']*'|[^\s;&|()]+)",
+    path = r"(\"[^\"]*\"|'[^']*'|[^\s;&|()]+)"
+    for m in re.finditer(r"(?:\bcd|\bpushd|--repository)[\s=]+" + path + r"|(?<!\S)-R(?:=|\s+)?" + path,
                          command):
-        dirs.append(resolve(m.group(1), cwd))
+        dirs.append(resolve(m.group(1) or m.group(2), cwd))
     return dirs
 
 
 def plain_push(command, cwd, alias_map):
     """(dir, repo args, push args) of a plain push command; Block otherwise."""
     use_form = ("Push blocked: in a repo with a push gate, run the push as one plain command,"
-                " with nothing before it that could move a bookmark or change a file:\n" + FORM)
+                " with nothing before it that could move a bookmark or change a file:\n" + FORM
+                + "\n" + NOT_A_PUSH)
     text = command.strip()
     if "\n" in text or re.search(r"[$`]", text):
         raise Block(use_form)
@@ -146,32 +173,45 @@ def plain_push(command, cwd, alias_map):
     else:
         raise Block(use_form + f"\n(`jj {' '.join(rest[:2])}` pushes in a way the guard can't check.)")
     if repo:
-        value = repo[1] if len(repo) == 2 else re.sub(r"^(--repository=|-R)", "", repo[0])
+        value = repo[1] if len(repo) == 2 else re.sub(r"^(--repository=|-R=?)", "", repo[0])
         here = resolve(value, here)
     return here, args
 
 
 def sent_commits(here, args):
     """[(kind, name, commit)] that the push would send, from jj's own --dry-run."""
+    args = [a for a in args if a not in ("-q", "--quiet")]
     r = jj(["git", "push", *args, "--dry-run"], here)
-    out = []
-    for line in (r.stdout + r.stderr).splitlines():
-        m = TARGET.match(line)
-        if m:
-            out.append(m.groups())
-    return out
+    text = r.stdout + r.stderr
+    if "Changes to push" not in text and "Nothing changed" not in text:
+        raise Block("Push blocked: the push guard could not read what this push sends from "
+                    f"`jj git push {' '.join(args)} --dry-run`. Push without options that "
+                    "change jj's output.")
+    return [m.groups() for m in map(TARGET.match, text.splitlines()) if m]
 
 
 def guard(command, cwd):
-    if "push" not in command and not PUSHERS & set(re.findall(r"[\w-]+", command)):
+    if "jj" not in command:
         return
     roots = [r for r in (gated_root(d) for d in candidate_dirs(command, cwd)) if r]
     if not roots:
+        # The repo may come from a path the guard can't follow from here.
+        if mentions_push(command, {"push"}) and (
+                re.search(r"[$`]", command) or re.search(r"\bcd\s+-(\s|$)", command)
+                or len(re.findall(r"(?:^|[\s;&|(])(?:cd|pushd)\s", command)) > 1):
+            raise Block("Push blocked: the push guard can't tell which repo this pushes in. "
+                        "Run it as one plain command:\n" + FORM)
         return
+    if re.search(r"--config(?:-file)?[\s=]+['\"]?aliases\.", command):
+        raise Block("Push blocked: a jj alias defined on the command line could push in a way "
+                    "the push guard can't check. Define it in your jj config instead.")
     alias_map = aliases(roots[0])
     if not mentions_push(command, push_words(alias_map)):
         return
     here, args = plain_push(command, cwd, alias_map)
+    if not os.path.isdir(here):
+        raise Block(f"Push blocked: the push guard can't tell which repo this pushes in "
+                    f"(`{here}` is not a directory). Run it as one plain command:\n" + FORM)
     root = gated_root(here)
     if not root or "--dry-run" in args:
         return

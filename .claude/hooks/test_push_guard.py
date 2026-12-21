@@ -24,7 +24,8 @@ class PushGuard(unittest.TestCase):
         config = os.path.join(self.home, "jj.toml")
         with open(config, "w") as f:
             f.write('[user]\nname = "t"\nemail = "t@example.com"\n'
-                    '[aliases]\npush = ["git", "push"]\nspr = ["util", "exec", "--", "jj-spr"]\n'
+                    '[aliases]\npush = ["git", "push"]\nup = ["git", "push"]\n'
+                    'spr = ["util", "exec", "--", "jj-spr"]\npr = ["util", "exec", "--", "jj-vine"]\n'
                     'back = ["util", "exec", "--", "bash", "-c", "true"]\n')
         # Only this config: a personal immutable_heads would freeze the fixture's commits.
         self.env = {**os.environ, "HOME": self.home, "JJ_CONFIG": config}
@@ -99,7 +100,19 @@ class PushGuard(unittest.TestCase):
     # Plain pushes that send other files than @'s, as jj's dry run reports them.
 
     def test_blocks_a_bookmark_on_an_older_commit(self):
-        self.assertBlocked("jj git push -b a-mark", "jj new")
+        self.assertBlocked("jj git push -b a-mark", DIFFER)
+
+    def test_blocks_an_older_commit_reached_through_cd_or_repository_flag(self):
+        for command in (f"cd {self.repo} && jj git push -b a-mark",
+                        f"jj -R {self.repo} git push -b a-mark",
+                        f"jj -R{self.repo} git push -b a-mark",
+                        f"jj -R={self.repo} git push -b a-mark",
+                        f"jj --repository={self.repo} git push -b a-mark"):
+            self.assertBlocked(command, DIFFER, cwd=self.home)
+
+    def test_blocks_when_any_of_several_sent_bookmarks_differs(self):
+        self.jj("bookmark", "create", "z-old", "-r", "a-mark")
+        self.assertBlocked("jj git push -b feat -b z-old", "z-old")
 
     def test_blocks_a_glob_matching_an_older_bookmark(self):
         self.assertBlocked("jj git push -b 'a-*'", DIFFER)
@@ -107,9 +120,12 @@ class PushGuard(unittest.TestCase):
     def test_blocks_an_older_change(self):
         self.assertBlocked("jj git push -c a-mark", DIFFER)
 
-    def test_blocks_revisions_holding_an_older_bookmark(self):
+    def test_blocks_revisions_holding_a_bookmark_moved_sideways(self):
         self.jj("git", "push", "-b", "a-mark")
-        self.jj("bookmark", "set", "a-mark", "-r", "a-mark-", "--allow-backwards")
+        self.jj("new", "root()", "-m", "S")
+        self.write("app.ts", "s\n")
+        self.jj("bookmark", "set", "a-mark", "-r", "@", "--allow-backwards")
+        self.jj("new", "feat")
         self.assertBlocked("jj git push --revision 'a-mark'", DIFFER)
 
     def test_blocks_a_named_push_of_an_older_commit(self):
@@ -135,6 +151,12 @@ class PushGuard(unittest.TestCase):
         self.write("app.ts", "wip\n")
         self.assertBlocked("jj git push", DIFFER)
 
+    def test_blocks_a_quiet_push_of_an_older_commit(self):
+        self.assertBlocked("jj git push -b a-mark --quiet", DIFFER)
+
+    def test_blocks_a_push_alias_whose_name_does_not_say_push(self):
+        self.assertBlocked("jj up -b a-mark", DIFFER)
+
     def test_blocks_a_change_jj_cannot_resolve(self):
         self.assertBlocked("jj git push -c nosuchchange", "could not run")
 
@@ -147,6 +169,10 @@ class PushGuard(unittest.TestCase):
 
     def test_blocks_a_push_on_a_later_line(self):
         self.assertBlocked("echo hi\njj git push -b a-mark", PLAIN)
+        self.assertBlocked("jj git push -b feat\njj git push -b a-mark", PLAIN)
+
+    def test_blocks_two_pushes_in_one_command(self):
+        self.assertBlocked("jj git push -b feat && jj git push -b a-mark", PLAIN)
 
     def test_blocks_wrappers_and_compound_forms(self):
         for command in ("env jj git push -b feat", "timeout 60 jj git push -b feat",
@@ -163,6 +189,18 @@ class PushGuard(unittest.TestCase):
 
     def test_blocks_an_alias_that_runs_another_program(self):
         self.assertBlocked("jj spr diff", "can't check")
+        self.assertBlocked("jj pr submit", "can't check")
+
+    def test_blocks_a_stack_tool_run_directly(self):
+        self.assertBlocked("jj-vine push", PLAIN)
+
+    def test_blocks_an_alias_defined_on_the_command_line(self):
+        self.assertBlocked("""jj x --config 'aliases.x=["git","p\\u0075sh"]'""", "alias")
+
+    def test_blocks_a_repo_reached_by_a_path_it_cannot_follow(self):
+        self.assertBlocked("cd - && jj git push -b a-mark", "which repo")
+        self.assertBlocked(f"cd {self.home} && cd repo && jj git push -b a-mark", "which repo",
+                           cwd="/")
 
     # Out of scope.
 
@@ -170,6 +208,10 @@ class PushGuard(unittest.TestCase):
         self.assertAllowed("jj back")
         self.assertAllowed("git log --grep push")
         self.assertAllowed("jj log -r feat")
+
+    def test_ignores_push_in_a_message(self):
+        self.assertAllowed('jj describe -m "fix the push guard"')
+        self.assertAllowed('gh pr create --title "x" --body "run jj git push -c @ first"')
 
     def test_ignores_a_repo_without_a_push_gate(self):
         other = self.make_repo("plain", gate=False)
