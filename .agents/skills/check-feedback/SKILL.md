@@ -62,43 +62,24 @@ Examples:
 
 4. **Determine your role — author or reviewer**
 
-   Compare the authenticated user to the PR author:
-   ```bash
-   gh api user --jq .login                              # your login
-   gh pr view <number> --json author --jq .author.login # PR author
-   # GitLab: glab api user --jq .username ; glab mr view <iid> --json author
-   ```
+   **GitHub:** `prctx <number>` says it on its `author` line ("you are the author" or "you are the reviewer"), and gives your last review with the commit it was made on. This one read also holds everything step 5 needs.
+
+   **GitLab:** compare `glab api user --jq .username` with the author in `glab mr view <iid> --json author`.
    - **You are the author** → **author mode.** Skip the approval verdict (step 9). Frame the report around what *you* need to address and what you can now resolve. There is no "my last review" to anchor the delta on (you don't review your own PR), so anchor on **time**: the delta is any review, thread, *or top-level comment* whose `createdAt`/`updatedAt` is newer than the last time you checked (the PR's prior `updatedAt`, or — on a first run — sort everything by recency and surface what's unaddressed).
    - **Someone else is the author** → **reviewer mode.** Find the anchor for "since last review": your most recent review on this PR and the commit it was made against.
-     ```bash
-     gh api graphql -f query='{ repository(owner:"OWNER", name:"REPO") {
-       pullRequest(number: NUM) { reviews(last: 30) { nodes {
-         author { login } state submittedAt commit { oid } } } } } }'
-     ```
-     - Pick the latest review whose `author.login` is you; its `commit.oid` is your last-reviewed anchor.
+     - On GitHub that is prctx's "you last reviewed" line; its commit is your last-reviewed anchor.
      - If you have **no prior review**, this is a first review — treat every commit and thread as new, skip the "since last review" diff, and still give a verdict.
    - State the detected mode explicitly in the report header so the user can override it.
 
 5. **Pull the feedback**
 
-   **GitHub (`gh`)**
+   **GitHub (`prctx`)**
    ```bash
-   # PR metadata + top-level conversation + reviews + merge-gating decision
-   gh pr view <number> --json number,url,title,state,isDraft,author,headRefName,baseRefName,updatedAt,reviewDecision,reviews,comments
-
-   # Review threads WITH resolution state — via GraphQL (the `reviewThreads`
-   # --json field is unsupported on some gh versions; see Notes).
-   gh api graphql -f query='{ repository(owner:"OWNER", name:"REPO") {
-     pullRequest(number: NUM) { reviewThreads(first: 50) { nodes {
-       isResolved isOutdated path line
-       comments(first: 10) { nodes { author { login } body createdAt } } } } } } }'
-
-   # Inline code-review comments with file/line anchors and in_reply_to chains
-   gh api repos/{owner}/{repo}/pulls/<number>/comments --paginate
-
-   # Check runs / status (often referenced in feedback)
-   gh pr checks <number>
+   prctx <number>                  # state, merge gate, checks, unresolved threads, reviews, comments, files
+   prctx <number> --since review   # only what was said after your last review
+   prctx <number> --all --full     # resolved threads too, and no body cut short
    ```
+   With no number it finds the PR of the current checkout. It names whatever it cuts or leaves out, so read those lines. `--json` gives the same as data.
 
    **GitLab (`glab`)**
    ```bash
@@ -194,13 +175,7 @@ Examples:
 - **Report only.** In reviewer mode, *recommending* whether to approve (step 9) is in scope; *acting* is not — do not submit an APPROVE/request-changes review, merge, post replies, resolve threads, push commits, or edit code. In author mode there's no verdict at all. If the user wants to act, point them at `/simplify` (apply fixes), `/post-feedback` (post review comments), or have them reply/approve/resolve directly.
 - **Mode detection is a default, not a lock.** It's derived from PR authorship (step 4). If the user's framing contradicts it (e.g. "check what's left on my PR" when they're technically a co-author, or "re-review Dana's PR" on a PR of record they authored), follow the user's framing and note the mismatch.
 - Cite **revision ids** when referring to local changes, and **PR/MR comment URLs or file:line anchors** when referring to feedback — so the user can click straight to either side.
-- Resolution state on GitHub lives on `reviewThreads[].isResolved`; the older `comments` endpoint doesn't carry it. Use `gh pr view --json reviewThreads` as the source of truth for resolved-vs-not — **but some `gh` versions reject `reviewThreads` as an unknown `--json` field.** When that happens, drop it from the `gh pr view` call and fetch threads via GraphQL instead:
-  ```bash
-  gh api graphql -f query='{ repository(owner:"OWNER", name:"REPO") {
-    pullRequest(number: NUM) { reviewThreads(first: 50) { nodes {
-      isResolved isOutdated path line
-      comments(first: 10) { nodes { author { login } body createdAt } } } } } } }'
-  ```
-- `reviewDecision` (`gh pr view --json reviewDecision`) gives the merge-gating state (`APPROVED` / `CHANGES_REQUESTED` / `REVIEW_REQUIRED`) in one field — use it for the step-9 verdict's gating caveat.
+- On GitHub, `prctx` is the source of truth for resolved-vs-not: the REST `comments` endpoint doesn't carry it, and some `gh` versions reject `reviewThreads` as a `--json` field.
+- `reviewDecision` (the `merge` line in prctx) gives the merge-gating state (`APPROVED` / `CHANGES_REQUESTED` / `REVIEW_REQUIRED`) in one field — use it for the step-9 verdict's gating caveat.
 - `reviews`/`reviewDecision` cover only the **formal-review channel**. Reviewers routinely leave actionable feedback as plain top-level comments (`comments`) — always diff those by timestamp too; don't gate "what's new" on review-state change. `updatedAt` advancing without a new review is the tell that comment or thread activity is what changed.
-- Pagination matters on busy PRs — use `--paginate` on `gh api` calls.
+- Pagination matters on busy PRs: `prctx` follows every page of threads and checks; use `--paginate` on any other `gh api` call.

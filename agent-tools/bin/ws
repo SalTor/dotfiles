@@ -1,0 +1,6 @@
+#!/bin/sh
+# A hook starts without the login shell's PATH. mise's shims go first: they pick the versions the
+# folder's repo pins, where Homebrew's node is whatever it was last updated to.
+PATH="$HOME/Library/pnpm:$HOME/.local/share/mise/shims:$PATH:$HOME/.local/bin:/opt/homebrew/bin"
+export PATH
+exec node "$HOME/dotfiles/agent-tools/src/ws/main.ts" "$@"

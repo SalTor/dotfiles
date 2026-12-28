@@ -1,0 +1,3 @@
+#!/bin/sh
+# the jujutsu plugin runs this with a new workspace (claude-code.workspace-post-create)
+exec "$HOME/dotfiles/agent-tools/bin/ws" ready "$1"

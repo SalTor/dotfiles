@@ -175,4 +175,5 @@ coalesce(signature.name().substr(0, 6), signature.email(), 'unknown')
 private-commits = 'blacklist()'
 
 [claude-code]
-workspace-post-create = "/Users/storcivia/.local/bin/claude-trust-workspace"
+# ws ready: local config, folder trust, install, ledger row (~/dotfiles/agent-tools)
+workspace-post-create = "/Users/storcivia/dotfiles/agent-tools/bin/ws-ready"
