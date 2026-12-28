@@ -60,10 +60,9 @@ The top-level agent does steps 1-4, the routing in step 6, and steps 7-8. It doe
 Fetch what every lens would otherwise fetch separately, and write it to a temp file the subagents read.
 
 - Existing PR/MR feedback, so no lens relitigates settled discussion. Detect the forge from the `origin` remote's URL.
-  - **GitHub** (`gh`), from the range's branch or with an explicit `<number>`:
+  - **GitHub** (`prctx`), from the range's branch or with an explicit `<number>`:
     ```bash
-    gh pr view [<number>] --json number,url,title,state,body,reviews,reviewThreads,comments
-    gh api repos/{owner}/{repo}/pulls/{number}/comments
+    prctx [<number>] --all --full
     ```
   - **GitLab** (`glab`):
     ```bash
