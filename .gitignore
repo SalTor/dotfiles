@@ -39,3 +39,5 @@ agent_skills/
 .agents/skills/.trash/
 # Company skills live in ~/code/llm-skills and are symlinked in; the link is machine-local
 .agents/skills/query-db
+# names the repos the day skill reads: this repo is public
+.agents/skills/day/local.env
