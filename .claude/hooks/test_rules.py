@@ -24,7 +24,9 @@ class Base(unittest.TestCase):
         self.home = os.path.realpath(tmp.name)
         self.env = {**os.environ, "HOME": self.home, "JJ_USER": "t", "JJ_EMAIL": "t@example.com",
                     "REVIEW_LEDGER": os.path.join(self.home, "ledger.jsonl")}
-        self.env.pop("JJ_CONFIG", None)
+        # the real jj config makes commits by anyone else immutable, which moves @ off them
+        for name in ("JJ_CONFIG", "XDG_CONFIG_HOME"):
+            self.env.pop(name, None)
         os.makedirs(os.path.join(self.home, "wiki", ".claude", "worktrees", "wt"))
 
     def hook(self, mode, payload):
