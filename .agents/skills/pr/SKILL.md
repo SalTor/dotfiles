@@ -37,10 +37,21 @@ Examples:
 
 3. **Review current change (align with review prompt)**
    - Read the working copy's status and its diff, uncolored.
+   - **Trim the tests before the review**, when the stack adds or changes any. Give a fresh subagent the diff and the change's intent, read-only, and have it return each new test case as keep, merge or cut.
+     - Gate: removing any case that is left would leave an intended behavior uncovered. Cover each behavior once, in the module's existing test file when there is one.
+     - A cut names the test that still covers the behavior, by `file:line`. If you doubt it, break the production code that the cut test guards, see the remaining test fail, then restore the code. If nothing fails, keep the test.
+     - Never cut the test of a red revision (`~/dotfiles/.agents/techniques/red-test-then-fix.md`).
+     - Leave tests that the stack did not write. Pruning those is its own PR, below.
+     - The trim is its own commit: `<scope>: trim tests: <what>`. A change that needs no test says why in the body's testing section.
 
 3a. **Review the stack before it goes up**
    - Run the `review` skill on the range the PR will carry (trunk..`<branch>`). This step is done when a review of the current head's commits is in this conversation; a review of an earlier head covers only the commits it saw, so review the delta.
    - Report its findings and let the user decide which to fix before pushing.
+   - Each round of review fixes is its own commit on top of the stack. Never squash a fix into the commit it corrects, and never rewrite that commit's description to cover the fix: the commits as first written stay readable, so the user can see what the agent wrote before the review.
+     - One commit per round, not per finding. A second review that leads to more fixes gets a second commit.
+     - Describe it as a Scoped Commit that names the round and what it addresses: `deploy: address review round 1: numeric id check, rename output`.
+     - This also holds for fixes made from a lens's questions when there were no findings, and for rounds after the PR is open.
+     - Squash the rounds only when the user asks.
    - If the user says to skip it, open the PR anyway and put `Not reviewed before opening.` in the body's testing section.
    - The same step gates `gh pr ready` / `glab mr update --ready` on a draft.
 
@@ -119,6 +130,12 @@ Examples:
       --description $'## Summary\n- item\n\n## Testing\n- command'
     ```
 
+10a. **A PR that prunes existing tests** changes tests only, and its body carries the proof:
+   - A table, removed or merged test → the test that still covers it (`file:line`), or why the behavior needs no test.
+   - The deliberate breaks: each edit to production code → how many remaining tests failed. At least one for each production function that lost a test.
+   - The test count before and after. Claim a speedup only from repeated timings.
+   - Model: https://github.com/Effect-TS/effect/pull/10280
+
 11. **Change an existing body in place**
     - Any change to the body (a rewrite, a cleanup, a fix after the code changed): run steps 8, 9 and 9a on the new text first.
     - Also the fix when the body renders incorrectly.
@@ -134,5 +151,7 @@ Examples:
 ## Notes / Learned Behavior
 
 - Review before the PR exists (step 3a). Twice a session opened a PR with lint, typecheck and tests green but no review, and the user had to ask for one.
+- Review fixes go in their own commit per round (step 3a). A session folded three review fixes into the original commit before pushing, and the user could no longer see what the agent first wrote.
 - Ask for the user's own description before drafting. A body written only from a diff describes what changed and guesses at why; their notes are the only reliable source of intent.
+- Prove a cut by breaking the code (steps 3 and 10a). In a redwood test audit, six "low-value" verdicts were checked that way and three were wrong.
 - Skim-check every body (step 9a), rewrites included. A 514-word body that narrated the root cause in paragraphs read as a wall of text; the same content at 295 words, with tables and a one-line why, did not.
