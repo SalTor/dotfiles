@@ -20,18 +20,22 @@ Examples:
 
 `range` is a revision, a branch, or a range expression in the repo's VCS. If none is given, default to trunk..current.
 
-## Why multiple subagents
+## Why
 
-A single reviewer's attention is shaped by whatever it noticed first. Once an agent locks onto the data-flow question in a diff, it reads the rest of the diff through that question and stops seeing the deploy-compatibility break or the test that asserts nothing. Splitting the work by lens means each agent arrives with one question and no competing priorities, so the things a generalist skims past get found. The generalist still runs, because narrow lenses miss whatever falls between them.
+- Each lens arrives with one question, so it finds what a generalist skims past; the generalist still runs for what falls between lenses.
+- A fresh subagent is independent of the reasoning that produced the code, and keeps diff reading out of the main context.
+- A lens that raised a finding is its worst judge, so cross-examination puts each serious finding before a lens that did not raise it.
 
-Other reasons the review is delegated at all:
+## Files beside this one
 
-- **Independence** - a fresh subagent judges the diff on its own merits, unbiased by the reasoning, assumptions, or mistakes that produced the code earlier in this conversation.
-- **Context hygiene** - reading full diffs and PR threads is token-heavy; keeping it in subagents leaves the main context uncluttered.
+| file | read by |
+| --- | --- |
+| `lens-prompt.md` | every lens agent: steps, evidence bar, return format |
+| `lenses/<name>.md` | the lens it names, when the catalog points to it |
+| `cross-examine.md` | each examiner in step 6 |
+| `ledger.py` | you, in steps 1 and 8 |
 
-## Why cross-examine
-
-A lens that finds a defect is the worst judge of it: it already believes the finding, and it has read the code through the question that produced it. Another lens reads the same code through a different question, so it can see where the finding's premise breaks, and where the finding points at something larger that its author stopped short of. Cross-examination puts every serious finding in front of a lens that did not raise it, before anything reaches the report.
+Pass these paths to the subagents; do not copy their text into prompts.
 
 ## Workflow
 
@@ -86,23 +90,23 @@ Sizing guide, by changed lines in the `--stat` total: under 50 → generalist + 
 
 **Re-review.** When this conversation already reviewed an earlier head of the same change, review only what moved: the diff between the reviewed commit's changes and the new commit's changes (not the plain tree diff, which also carries whatever a rebase brought in), sized by the guide above on that delta's line count. Name the reviewed commit in the base prompt so the lenses read the delta, and pass the earlier report's findings so they check whether each fix landed. A full re-review is for a rewrite, not for follow-up fixes.
 
-**Lens catalog** (trigger → lens):
+**Lens catalog.** A lens with a file in the third column gets that file's path in its prompt. The others take the trigger text as their focus.
 
-| Lens | Pick it when |
-| --- | --- |
-| **Generalist staff engineer** | Always. Reviews the whole diff with no assigned focus, including whatever the other lenses don't cover. |
-| **Correctness and edge cases** | Any non-trivial logic: branching, null/empty/boundary handling, state transitions, data flow between layers. |
-| **Failure modes and resilience** | Network or third-party calls, error handling, retries, timeouts, caching, fallbacks, anything that can partially fail. |
-| **Deploy safety and contracts** | Route add/remove/rename, loader or action JSON shape changes, GraphQL query or fragment edits, generated types, shared exported symbols, API payload changes. |
-| **Shared-symbol callsite sweep** | A component prop, function signature, exported type, or render-prop shape changed. This lens's job is to enumerate every *usage* with line-level search (not `grep -l`) and verify each one by hand, since a callsite that ignores the changed field still type-checks. |
-| **Security and privacy** | Auth, secrets, PII, request/header capture, error reporting scope, user input reaching a query or a URL, third-party pixels. |
-| **Performance and scale** | Loops over network calls, per-request or per-session caching, fan-out, large payloads, list rendering, query patterns. |
-| **Test quality** | Tests added or changed, or production code changed that existing tests cover. It hunts tests that cannot go red on the bug they name. Pass the path of [`test-quality.md`](test-quality.md) (beside this file) in the lens prompt, and tell the lens to read it first: it holds the scope, the finding labels, the evidence bar and the severities. |
-| **Intent and scope conformance** | There is a spec, PR body, or commit description to check the diff against. Does the code do what it claims, and only that? It also reads the PR/MR body and the commit descriptions for references the forge will link to the wrong place. On GitHub a bare `#N` links to issue or PR N of this repo, so `React error #421`, `step #2`, or another repo's PR number gets a link to an unrelated PR. GitLab does the same with `#N` for issues and `!N` for MRs. Each finding (`nit`) quotes the text, names the PR or issue it will link to, and gives the fix: a full URL or `owner/repo#N` for another repo, a link to the real target (`[React error #421](https://react.dev/errors/421)`) or a code span for anything else. |
-| **Simplification and altitude** | Reasonable on most diffs: reuse of existing helpers, duplication, wrong layer, dead code, over-abstraction. |
-| **Domain conventions** | The diff touches a domain with its own authoring doc (UI/design, analytics, experiments, error capture, money math). Pick this lens once per domain doc the diff actually touches, and name that doc in the lens prompt. |
-| **Related work** | Step 3's lookup found pages or issues. Always pick it then. It reads every listed page, scans the issue titles, and runs `friday show <id>` on the few that touch what the diff changes. It reports where the diff works against that work: it reimplements or sidesteps something a recent refactor centralized (a new field or helper answering a question a canonical function already answers), conflicts with an in-progress change in the same area, contradicts a rule a page states, or duplicates planned work. Calling the canonical function is not enough: check that every value the diff derives in that area comes from the function's answer, and treat a field that splits off part of that answer, or recomputes part of it with an older rule beside it, as a finding or a question. A page or issue that describes this diff's own work (it names the PR, its spec, or its issue) states the author's intent; it is not a rule to check the diff against. Each finding names the issue or page, its owner (the assignee), and the diff line, and quotes the page or issue text it relies on. When the conflict is a direction question rather than a demonstrable failure, it goes under Questions for the author, addressed so the author knows whom to ask ("CT-411 (Andrew) moved restriction into `resolveAvailability`; should this field come from it?"). |
-| **Docs and prose** | The diff is mostly documentation, ADRs, or specs. Review framing, sequencing, and evidence quality. For a `proposed` ADR that defers scoping to follow-up specs, stay at proposal granularity. |
+| Lens | Pick it when | Lens file |
+| --- | --- | --- |
+| **Generalist staff engineer** | Always. Reviews the whole diff with no assigned focus, including whatever the other lenses don't cover. | |
+| **Correctness and edge cases** | Any non-trivial logic: branching, null/empty/boundary handling, state transitions, data flow between layers. | |
+| **Failure modes and resilience** | Network or third-party calls, error handling, retries, timeouts, caching, fallbacks, anything that can partially fail. | |
+| **Deploy safety and contracts** | Route add/remove/rename, loader or action JSON shape changes, GraphQL query or fragment edits, generated types, shared exported symbols, API payload changes. | |
+| **Shared-symbol callsite sweep** | A component prop, function signature, exported type, or render-prop shape changed. | `lenses/callsite-sweep.md` |
+| **Security and privacy** | Auth, secrets, PII, request/header capture, error reporting scope, user input reaching a query or a URL, third-party pixels. | |
+| **Performance and scale** | Loops over network calls, per-request or per-session caching, fan-out, large payloads, list rendering, query patterns. | |
+| **Test quality** | Tests added or changed, or production code changed that existing tests cover. | `lenses/test-quality.md` |
+| **Intent and scope conformance** | There is a spec, PR body, or commit description to check the diff against. | `lenses/intent-conformance.md` |
+| **Simplification and altitude** | Reasonable on most diffs: reuse of existing helpers, duplication, wrong layer, dead code, over-abstraction. | |
+| **Domain conventions** | The diff touches a domain with its own authoring doc (UI/design, analytics, experiments, error capture, money math). Pick it once per domain doc the diff touches. | the domain doc |
+| **Related work** | Step 3's lookup found pages or issues. Always pick it then. | `lenses/related-work.md` |
+| **Docs and prose** | The diff is mostly documentation, ADRs, or specs. Review framing, sequencing, and evidence quality. For a `proposed` ADR that defers scoping to follow-up specs, stay at proposal granularity. | |
 
 Tell the user which lenses you picked, in one line, before dispatching.
 
@@ -110,20 +114,14 @@ Tell the user which lenses you picked, in one line, before dispatching.
 
 - Use the `Agent` tool, subagent type `general-purpose` (or a dedicated code-review agent if one is configured).
 - **Issue every lens agent in a single message so they run concurrently.**
-- Each lens agent gets the same base prompt plus its own focus. The base prompt must include:
+- Each lens prompt holds:
+  - The absolute path of `lens-prompt.md`, to read first. It carries the steps, the evidence bar and the return format.
+  - The lens name and its focus: the trigger text, plus the absolute path of its lens file from the catalog, if it has one.
   - The resolved range and the revision ids from step 2.
-  - Instructions to read the full diff for each commit, not filenames or descriptions alone, and to cite the revision ids from step 2.
-  - The scratch-file path from step 3, with instructions to read it first and to skip anything already raised by a human reviewer, **including in resolved threads**. If the lens would reinforce or push back on an existing thread, it names the thread ("agree with X's comment on `<file>:<line>`") rather than restating it as a fresh finding.
-  - The `REVIEW.md` path if one exists, to be applied as the project's authoritative checklist, citing the relevant section (for example "§2.4") in any finding it drives.
-  - The evidence bar, verbatim: **a finding needs a concrete failure it causes.** Name the input, state, or sequence that triggers it and what goes wrong. If it can't be demonstrated from the diff and the surrounding code, drop it. "Could be a problem" is not a finding.
-  - Permission to return nothing. An empty findings list from a lens is a real, useful result. Never pad to look thorough.
-  - No praise. Do not report what the change does well; report only findings, questions, and coverage.
-  - The return format below.
-- Each lens agent returns, as its final message:
-  - **Findings** - each with severity (`blocker` / `major` / `minor` / `nit`), revision id, `file:line`, the concrete failure, and a one-line confidence note ("verified by reading X" vs "inferred from the diff").
-  - **Questions for the author** - hidden assumptions, unclear intent, missing context. Kept separate from findings and unclassified by severity.
-  - **Coverage note** - what the lens looked at, and anything it left to another lens.
-- While the subagents run, do not start reviewing the diff yourself.
+  - The scratch-file path from step 3.
+  - The `REVIEW.md` path, if one exists.
+  - For a re-review, or a `stale-base` or `edited` commit from step 1: the reviewed commit, the delta to read, and the earlier findings to check.
+- While the subagents run, wait for their reports; the diff stays theirs.
 
 ### 6. Cross-examine the findings
 
@@ -136,18 +134,10 @@ Run one round of cross-examination. Each lens examines findings that other lense
 3. Assign each remaining finding to an examiner lens that did not raise it. Pick the lens whose question is most likely to break the finding's premise. For example, send a correctness finding to the failure-modes or generalist lens, and send a performance finding to the correctness lens. Assign each `blocker` and `major` to two examiners. Assign each `minor` to one.
 4. Spread the work so no lens examines far more than the others.
 
-**Dispatch.** Send each lens its batch in a single message so they run concurrently. Continue each lens agent with `SendMessage`, because it has already read the diff. If a lens agent cannot be continued, start a fresh `general-purpose` agent with that lens's focus, the base prompt from step 5, and the batch. The examiner prompt must include:
+**Dispatch.** Send each lens its batch in a single message so they run concurrently. Continue each lens agent with `SendMessage`, because it has already read the diff. If a lens agent cannot be continued, start a fresh `general-purpose` agent with that lens's step 5 prompt plus the batch. The examiner prompt holds:
 
+- The absolute path of `cross-examine.md`, to read first. It carries the refutation steps and the return format (Verdicts, New findings).
 - Each finding in the batch, verbatim, with its ID, the lenses that raised it, and its confidence note.
-- The instruction to **refute** each finding. Read the code the finding cites and the code around it. Argue that the finding is wrong, overstated, or already handled elsewhere. Do not judge whether the finding is plausible. Try to break it.
-- The same evidence bar as step 5, applied to the refutation. A refutation must cite code that the examiner read. "This is probably handled" does not refute a finding.
-- The instruction to report what each finding implies beyond itself. Ask whether the finding is a symptom of a larger design problem, and whether the same defect appears at other sites. Report these as new findings that meet the step 5 evidence bar. Do not repeat the original finding.
-- The return format below.
-
-Each examiner returns, as its final message:
-
-- **Verdicts** - one per finding ID: `upheld`, `downgraded` (with the new severity), or `refuted`. Each verdict includes a reason and the `file:line` the examiner read to reach it.
-- **New findings** - in the step 5 format, each tagged with the finding ID that led to it.
 
 **Apply the verdicts.**
 
@@ -185,4 +175,5 @@ Then record the review: `python3 <this skill's folder>/ledger.py record <id>... 
 
 ## Notes
 
-- The review is **always** delegated, and always to more than one subagent. Never produce the review inline, regardless of how small the diff looks.- For *fix-it* output (apply changes, not just report them), use `/simplify` instead.
+- The review is **always** delegated, and always to more than one subagent. Never produce the review inline, regardless of how small the diff looks.
+- For *fix-it* output (apply changes, not just report them), use `/simplify` instead.
