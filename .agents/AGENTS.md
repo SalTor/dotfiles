@@ -19,8 +19,12 @@
 - For version control, use `jj`, never git (see the `jujutsu` skill).
   - Always pass `-m`; the bare `describe`/`squash`/`split` forms open `$EDITOR` and hang.
   - Never `jj edit`; push with `jj git push -c <change-id>`.
+  - Fetch with `jj git fetch -R <path>` as the whole command: no `cd`, pipe or `&&`. With anything else in the call it runs in the sandbox, where the SSH key is hidden and the fetch fails.
+  - In a jj workspace with no `.git`, `gh` cannot find the repo: pass `--repo <owner/name>`, read from `jj git remote list` (redwood sets `GH_REPO` for you).
   - Abandon only a commit you created in this session, with nothing bookmarked descending from it; check that, then note the `jj op log` id first. Never abandon one of mine. Clean up your own scratch and superseded commits rather than leaving them in my log, but leave a workspace's working copy alone since jj just makes another.
+  - Remove a workspace you created this session with `jj workspace forget <name>`, then `trash <path>`; never `rm -rf` it.
   - Change an earlier commit with `jj new <change-id>`, edit, then `jj squash`; a `jj restore --to` from the stack tip silently drags later commits' content into it.
+    - Not for review fixes. A fix made in answer to a review (the `review` skill, a human reviewer, CI autofix) is a new commit on top of the stack, one per round, so the commit as first written stays readable. Squash rounds only when I ask. Details: the `pr` skill, step 3a.
   - Resolve a conflict with the base by rebasing onto it, then force-push. Autofix and CI events say to merge the base in and never force-push; that guards branches other people commit to, so it only applies once someone else has commits on mine. Rebase otherwise, and say that you overrode the instruction.
   - Rebasing a stack onto a moved base fixes text, not semantics. Reinstall dependencies if the lockfile or manifest moved, then typecheck and test at the stack top before pushing, since a new required argument on the base compiles clean in every merge and fails only there.
   - To split a commit at a seam inside one hunk, read `~/dotfiles/.agents/techniques/jj-ninja-squash.md`.
