@@ -10,7 +10,7 @@ editor = ["nvim", "--cmd", "let g:flatten_wait=1"]
 
 [user]
 name = "saltor"
-email = "storcivia@fastgrowingtrees.com"
+# email is set in conf.d/local.toml, which is ignored
 
 [workspace]
 auto-update-stale = true
@@ -103,7 +103,9 @@ short-prefixes = "@ | trunk() | ancestors(reachable((mine() & mutable()) | @, mu
 "recent_work" = "ancestors(visible_heads(), 3) & mutable()"
 "user(x)" = "author(x) | committer(x)"
 
-"mine()" = 'user(exact:"storcivia@fastgrowingtrees.com") | user(exact:"github+0019@saltor.nyc")'
+# conf.d/local.toml widens mine() to all my addresses; without it, jj's own mine()
+# matches user.email only.
+
 # Matches nothing until conf.d/local.toml (ignored: it holds my addresses) sets it, e.g.
 # "coauthored_by_me()" = 'description(regex:"(?mi)^co-authored-by:.*<me@example\\.com>")'
 "coauthored_by_me()" = "none()"
