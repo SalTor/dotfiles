@@ -231,6 +231,31 @@ class PushGuard(unittest.TestCase):
         self.assertAllowed('jj describe -m "fix the push guard"')
         self.assertAllowed('gh pr create --title "x" --body "run jj git push -c @ first"')
 
+    def test_ignores_push_in_text_a_quoted_heredoc_writes(self):
+        note = "cat > note.md <<'E'\nrun `jj git push`, costs $5\nE"
+        self.assertAllowed(note)
+        self.assertAllowed(note, cwd=self.home)
+        self.assertAllowed(note.replace("'E'", '"E"') + "\njj log -r feat")
+        self.assertAllowed("cat > note.md <<-'E'\n\tjj git push\n\tE")
+
+    def test_blocks_a_push_in_a_heredoc_a_shell_could_run(self):
+        body = "<<'E'\njj git push -b a-mark\nE"
+        for command in (f"bash {body}", f"cat {body.replace(chr(10), ' | sh' + chr(10), 1)}",
+                        f"{{ cat {body}\n}} | zsh", f"cat > x {body}\nbash x",
+                        f"cat > x {body}\n. ./x", f"cat > x {body}\nsource x"):
+            self.assertBlocked(command, PLAIN)
+
+    def test_blocks_a_push_in_a_heredoc_the_shell_expands(self):
+        self.assertBlocked("cat <<E\n$(jj git push -b a-mark)\nE", PLAIN)
+
+    def test_blocks_a_push_beside_a_quoted_heredoc(self):
+        self.assertBlocked("cat > note.md <<'E'\nhi\nE\njj git push -b a-mark", PLAIN)
+        self.assertBlocked("cat <<<'E'\njj git push -b a-mark\nE", PLAIN)
+
+    def test_says_what_to_do_when_a_command_in_an_unknown_repo_does_not_push(self):
+        self.assertBlocked('jj log -r "$B" && echo push', "If this command doesn't push",
+                           cwd=self.home)
+
     def test_ignores_a_repo_without_a_push_gate(self):
         other = self.make_repo("plain", gate=False)
         self.assertAllowed("jj bookmark set feat -r a-mark && jj git push -b feat", cwd=other)
