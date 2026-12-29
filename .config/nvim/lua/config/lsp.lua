@@ -70,11 +70,52 @@ vim.api.nvim_create_autocmd('LspAttach', {
   end,
 })
 
+-- TypeScript: projects that install @effect/tsgo get TypeScript 7 (tsgo) with the
+-- Effect language service; every other project keeps ts_ls.
+local function effect_tsgo_bin(bufnr)
+  local root = vim.fs.root(bufnr, 'node_modules')
+  local bin = root and root .. '/node_modules/.bin/effect-tsgo'
+  if bin and vim.fn.executable(bin) == 1 then
+    return root, bin
+  end
+end
+
+local ts_ls_root_dir = vim.lsp.config.ts_ls.root_dir
 vim.lsp.config('ts_ls', {
-  settings = {
-    -- handlers = {},
-  },
+  root_dir = function(bufnr, on_dir)
+    if effect_tsgo_bin(bufnr) then
+      return
+    end
+    ts_ls_root_dir(bufnr, on_dir)
+  end,
 })
+
+vim.lsp.config('tsgo', {
+  cmd = function(dispatchers, config)
+    local bin = config.root_dir .. '/node_modules/.bin/effect-tsgo'
+    return vim.lsp.rpc.start({ bin, 'tsc', '--lsp', '--stdio' }, dispatchers, { cwd = config.root_dir })
+  end,
+  root_dir = function(bufnr, on_dir)
+    local root = effect_tsgo_bin(bufnr)
+    if root then
+      on_dir(root)
+    end
+  end,
+  on_attach = function(client, bufnr)
+    vim.api.nvim_create_autocmd('BufWritePre', {
+      group = vim.api.nvim_create_augroup('TsgoFormatOnSave' .. bufnr, { clear = true }),
+      buffer = bufnr,
+      callback = function()
+        -- projects with dprint or oxfmt are formatted by formatter.nvim instead
+        if vim.fs.root(bufnr, { 'dprint.json', 'dprint.jsonc', '.oxfmtrc.json', '.oxfmtrc.jsonc' }) then
+          return
+        end
+        vim.lsp.buf.format { bufnr = bufnr, id = client.id, timeout_ms = 3000 }
+      end,
+    })
+  end,
+})
+vim.lsp.enable 'tsgo'
 
 vim.lsp.config('tailwindcss', {
   settings = {

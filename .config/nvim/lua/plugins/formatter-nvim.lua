@@ -7,10 +7,24 @@ return {
     -- don't use prettier at all (e.g. redwood, which uses oxfmt).
     vim.env.PRETTIERD_LOCAL_PRETTIER_ONLY = '1'
 
-    -- oxfmt when the project has an .oxfmtrc, prettierd otherwise
+    -- dprint when the project has a dprint.json, oxfmt when it has an .oxfmtrc, prettierd otherwise
     local function js_formatter()
       local path = util.get_current_buffer_file_path()
+      local dprint_root = vim.fs.root(path, { 'dprint.json', 'dprint.jsonc' })
+      local dprint = dprint_root and dprint_root .. '/node_modules/.bin/dprint'
+      if dprint and vim.fn.executable(dprint) == 1 then
+        return {
+          exe = dprint,
+          args = { 'fmt', '--stdin', util.escape_path(path) },
+          stdin = true,
+          cwd = dprint_root,
+        }
+      end
       local rc = vim.fs.find({ '.oxfmtrc.json', '.oxfmtrc.jsonc' }, { upward = true, path = vim.fs.dirname(path) })[1]
+      -- without oxfmt, tsgo formats these buffers itself on save (config/lsp.lua)
+      if not rc and #vim.lsp.get_clients { bufnr = 0, name = 'tsgo' } > 0 then
+        return nil
+      end
       if rc then
         local root = vim.fs.dirname(rc)
         local oxfmt = root .. '/node_modules/.bin/oxfmt'
