@@ -1,5 +1,5 @@
 ---
-name: problem_spec
+name: problem-spec
 description: Draft a problem-first implementation spec with one proposed solution and testable acceptance criteria
 ---
 

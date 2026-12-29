@@ -1,6 +1,6 @@
 ---
 name: deck-signals
-description: How to answer a chat deck started from a signal row. Use when the prompt opens "deck's <rule> signal fired on topic ..." or names one of unmeasured-goal, stale-spec, status-mismatch, cross-repo-contract, spawned-work, stuck-unit, big-then-small, gate-cleared, or when the message carries deck vocabulary such as topic, unit, coupling, gate, spawned topic, or a forge ref like gh:Fast-Growing-Trees-LLC/redwood/pr/2451.
+description: How to answer a chat deck started from a signal row. Use when the prompt opens "deck's <rule> signal fired on topic ..." or names one of unmeasured-goal, stale-spec, status-mismatch, cross-repo-contract, spawned-work, stuck-unit, big-then-small, gate-cleared, or when the message carries deck vocabulary such as topic, unit, coupling, gate, spawned topic, or a forge ref like gh:acme/shop/pr/2451.
 ---
 
 # Answering a deck signal
@@ -12,7 +12,7 @@ scope and the evidence in the composer and nothing else:
 ```text
 deck's stuck-unit signal fired on topic "Klaviyo _kx to ad pixels":
 
-gh:Fast-Growing-Trees-LLC/redwood/pr/2451 open since 2026-08-19, last activity 2026-08-28 (19d)
+gh:acme/shop/pr/2451 open since 2026-08-19, last activity 2026-08-28 (19d)
 ```
 
 deck said what it saw. It did not decide what to do, and neither has anyone else.
@@ -175,7 +175,7 @@ collapse into one line with the range and the first and last ref, so a whole
 stack may be behind a single row.
 
 ```bash
-gh pr view 2451 --repo Fast-Growing-Trees-LLC/redwood --json title,body,state,isDraft,reviewDecision,statusCheckRollup,comments
+gh pr view 2451 --repo acme/shop --json title,body,state,isDraft,reviewDecision,statusCheckRollup,comments
 ```
 
 Diagnose before touching anything. The usual causes and what each needs:

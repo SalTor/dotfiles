@@ -1,6 +1,6 @@
 ---
 name: deck-metrics
-description: File a measurement so it can be found again, as a wiki evidence run (deck metrics are retired; never run `deck metric new` or `deck metric record`). Use whenever a turn produces a number from a live system: a query against Redshift, MySQL, BigQuery or a warehouse table, a Sentry count, a conversion or funnel rate, a count of rows or users or sessions, an experiment result, a before-and-after comparison, or any answer to "what do the analytics say about X". Also use when asked to record, file, or look up a metric, a reading, a baseline, or how a number was concluded.
+description: 'File a measurement so it can be found again, as a wiki evidence run (deck metrics are retired; never run `deck metric new` or `deck metric record`). Use whenever a turn produces a number from a live system: a query against Redshift, MySQL, BigQuery or a warehouse table, a Sentry count, a conversion or funnel rate, a count of rows or users or sessions, an experiment result, a before-and-after comparison, or any answer to "what do the analytics say about X". Also use when asked to record, file, or look up a metric, a reading, a baseline, or how a number was concluded.'
 ---
 
 # Filing a measurement
