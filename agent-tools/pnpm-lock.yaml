@@ -21,6 +21,9 @@ importers:
       '@types/node':
         specifier: 24.10.1
         version: 24.10.1
+      rolldown:
+        specifier: 1.6.0
+        version: 1.6.0
       typescript:
         specifier: 7.0.2
         version: 7.0.2

@@ -1,0 +1,13 @@
+#!/bin/dash
+# The PreToolUse guard (src/rules). `pnpm build` bundles it, which more than halves its start. A
+# bundle older than any source file is not used: the guard then runs from source, slower and right.
+root="$HOME/dotfiles/agent-tools"
+entry="$root/dist/main.js"
+for file in "$root"/src/rules/*.ts "$root/src/proc.ts" "$root/pnpm-lock.yaml"; do
+  [ "$entry" -nt "$file" ] || { entry="$root/src/rules/main.ts"; break; }
+done
+# Node by its path: mise's shim takes longer to start than the guard, and a hook may run without
+# the login shell's PATH.
+node="$HOME/.local/share/mise/installs/node/24/bin/node"
+[ -x "$node" ] || { PATH="$PATH:$HOME/.local/share/mise/shims:/opt/homebrew/bin"; export PATH; node=node; }
+exec "$node" "$entry"

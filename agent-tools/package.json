@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "build": "rolldown src/rules/main.ts --dir dist --platform node --format esm --clean-dir",
     "check": "tsc --noEmit",
     "test": "vitest run"
   },
@@ -16,6 +17,7 @@
   "devDependencies": {
     "@effect/vitest": "4.2.1",
     "@types/node": "24.10.1",
+    "rolldown": "1.6.0",
     "typescript": "7.0.2",
     "vitest": "5.1.1"
   }
