@@ -59,6 +59,8 @@ class ChecksHook(unittest.TestCase):
         return self.hook("stop", {"session_id": "s1", "cwd": self.home})
 
     def passes(self):
+        if not os.path.exists(self.ledger):
+            return []
         with open(self.ledger) as f:
             rows = [json.loads(line) for line in f if line.strip()]
         return [(r["repo"], r["kind"]) for r in rows if r["type"] == "pass"]
@@ -102,6 +104,42 @@ class ChecksHook(unittest.TestCase):
         self.edit(self.other)
         self.bash("cd ../other-workspace && pnpm lint")
         self.assertEqual(self.passes(), [(self.other, "lint")])
+
+    def script(self, repo, **scripts):
+        with open(os.path.join(repo, "package.json"), "w") as f:
+            json.dump({"scripts": scripts}, f)
+
+    def test_a_package_script_counts_as_what_it_runs(self):
+        self.script(self.home, check="tsc --noEmit", verify="pnpm check && vitest run", dev="vite")
+        for command, kinds in [
+            ("pnpm check", ["typecheck"]),
+            ("pnpm run verify 2>&1 | tail -5", ["test", "typecheck"]),
+            (f"cd / && pnpm -C {self.home} check", ["typecheck"]),
+            ("pnpm dev", []),
+            ("pnpm install", []),
+        ]:
+            with self.subTest(command):
+                if os.path.exists(self.ledger):
+                    os.remove(self.ledger)
+                self.bash("true && " + command)
+                self.assertEqual(sorted(kind for _, kind in self.passes()), kinds)
+
+    def test_moving_trunk_onto_checked_code_keeps_it_checked(self):
+        def git(*args):
+            subprocess.run(["git", "-C", self.home, *args], check=True, capture_output=True,
+                           env={**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+                                "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"})
+        git("update-ref", "refs/remotes/origin/main", "HEAD")
+        git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        self.edit(self.home)
+        self.bash("pnpm lint")
+        git("commit", "-qam", "work")
+        git("update-ref", "refs/remotes/origin/main", "HEAD")  # what a push does
+        self.assertEqual(self.stop(), "")
+        with open(os.path.join(self.home, "a.ts"), "a") as f:
+            f.write("export const c = 3\n")
+        self.assertIn("lint", self.stop())
+
 
 
 if __name__ == "__main__":
