@@ -3,7 +3,7 @@ import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { contextOf, saidSince } from "../src/prctx/context.ts";
 import { fetchPull } from "../src/prctx/github.ts";
-import { render } from "../src/prctx/render.ts";
+import { render, summary } from "../src/prctx/render.ts";
 import {
   parseRepo,
   parseTarget,
@@ -245,6 +245,27 @@ describe("what it says", () => {
       assert.include(text, "ask open");
       assert.notInclude(text, "ask done");
       assert.include(render(pr, { ...shown, all: true }), "ask done");
+    }),
+  );
+
+  it.effect("a summary has the checks that need a look and the thread counts, and no text", () =>
+    Effect.gen(function* () {
+      const pr = yield* read({
+        isDraft: true,
+        commits: commits(page([run("lint", "FAILURE"), run("unit", "SUCCESS")])),
+        reviewThreads: page([thread("open"), thread("done", { isResolved: true })]),
+      });
+      const text = summary(pr);
+      for (const part of [
+        "acme/shop#7  Fix it",
+        "open, draft",
+        "1 failing, 0 pending, 1 passed",
+        "  FAILURE  lint",
+        "threads  1 unresolved, 1 resolved",
+      ])
+        assert.include(text, part);
+      assert.notInclude(text, "ask open");
+      assert.notInclude(text, "why");
     }),
   );
 

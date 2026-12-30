@@ -25,24 +25,35 @@ const body = (text: string, by: string, full: boolean): string => {
   return `${indent(whole.slice(0, LIMIT).trimEnd(), by)}\n${by}[cut: ${whole.length - LIMIT} more characters, --full shows them]`;
 };
 
-export const render = (pr: PrContext, options: RenderOptions): string => {
-  const who = (entry: Said) =>
-    `@${entry.by.login}${entry.by.login === pr.you ? " (you)" : entry.by.bot ? " (bot)" : ""} ${entry.at}`;
-  const out: string[] = [
+/** where it stands, without what was said: its state, checks and thread counts */
+export const summary = (pr: PrContext): string => {
+  const open = pr.threads.filter((thread) => !thread.resolved).length;
+  return [
+    ...standing(pr),
+    `threads  ${open} unresolved, ${pr.threads.length - open} resolved`,
+  ].join("\n");
+};
+
+const standing = (pr: PrContext): ReadonlyArray<string> => {
+  const { failing, pending, passed, skipped } = pr.checks;
+  return [
     `${pr.repo}#${pr.number}  ${pr.title}`,
     pr.url,
     `state    ${pr.state.toLowerCase()}${pr.draft ? ", draft" : ""} · ${pr.head} → ${pr.base} · head ${pr.headSha} · updated ${pr.updatedAt}`,
     `author   @${pr.author.login} · you are the ${pr.role} (@${pr.you})`,
     `size     ${plural(pr.files.length + pr.notShown.files, "file")}, +${pr.additions} -${pr.deletions}`,
     `merge    review ${pr.reviewDecision ?? "none required"} · ${pr.mergeable} · ${pr.mergeState}${pr.mergeable === "UNKNOWN" && pr.state === "OPEN" ? " (GitHub is still working it out: ask again)" : ""}`,
-  ];
-
-  const { failing, pending, passed, skipped } = pr.checks;
-  out.push(
     `checks   ${failing.length} failing, ${pending.length} pending, ${passed} passed, ${skipped} skipped`,
-  );
-  for (const check of [...failing, ...pending])
-    out.push(`  ${check.result}  ${check.name}  ${check.url ?? ""}`.trimEnd());
+    ...[...failing, ...pending].map((check) =>
+      `  ${check.result}  ${check.name}  ${check.url ?? ""}`.trimEnd(),
+    ),
+  ];
+};
+
+export const render = (pr: PrContext, options: RenderOptions): string => {
+  const who = (entry: Said) =>
+    `@${entry.by.login}${entry.by.login === pr.you ? " (you)" : entry.by.bot ? " (bot)" : ""} ${entry.at}`;
+  const out: string[] = [...standing(pr)];
 
   if (pr.role === "reviewer")
     out.push(
