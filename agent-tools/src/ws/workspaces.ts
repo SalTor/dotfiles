@@ -1,7 +1,7 @@
 // Making and removing a jj workspace.
 import { Effect, FileSystem, Path } from "effect";
 import { output } from "../proc.ts";
-import { dropRow, rows } from "./ledger.ts";
+import { NO_PURPOSE, dropRow, rows } from "./ledger.ts";
 import { Places, Refused, primaryOf } from "./places.ts";
 import { type ReadyOptions, localFiles, ready } from "./ready.ts";
 
@@ -176,6 +176,28 @@ export interface Listed {
   readonly problem: "" | "no folder" | "no ledger row";
 }
 
+/** the newest described commit of a workspace that trunk lacks: what it holds, when nobody wrote
+ * what it is for */
+const latestWork = Effect.fn("workspaces.latestWork")(function* (folder: string) {
+  return yield* output("jj", [
+    "log",
+    "--no-graph",
+    "--ignore-working-copy",
+    "-R",
+    folder,
+    "-r",
+    'latest((::@ ~ ::trunk()) ~ description(exact:""))',
+    "-T",
+    "description.first_line()",
+  ]).pipe(
+    Effect.match({
+      onSuccess: (said) =>
+        said.trim() ? `last commit: ${said.trim()}` : "no described commit that trunk lacks",
+      onFailure: () => "jj could not read it",
+    }),
+  );
+});
+
 /** the ledger beside the folders on disk */
 export const list = Effect.fn("workspaces.list")(function* (
   repo: string | undefined,
@@ -205,7 +227,19 @@ export const list = Effect.fn("workspaces.list")(function* (
       );
     }
   }
-  return [...listed.values()]
+  const wanted = [...listed.values()]
     .filter((entry) => !repo || entry.repo === repo)
     .sort((a, b) => `${a.repo}/${a.slug}`.localeCompare(`${b.repo}/${b.slug}`));
+  return yield* Effect.forEach(
+    wanted,
+    (entry) =>
+      entry.problem !== "no folder" &&
+      (entry.purpose === "" || entry.purpose === NO_PURPOSE)
+        ? Effect.map(
+            latestWork(path.join(workspaces, entry.repo, entry.slug)),
+            (purpose) => ({ ...entry, purpose }),
+          )
+        : Effect.succeed(entry),
+    { concurrency: 8 },
+  );
 });

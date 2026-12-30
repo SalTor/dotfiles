@@ -309,6 +309,36 @@ describe("ws rm", () => {
 });
 
 describe("ws list", () => {
+  it.effect("shows the last commit of a workspace nobody gave a purpose", () =>
+    world(
+      (w) =>
+        Effect.gen(function* () {
+          for (const slug of ["auto", "broken", "fresh", "said"]) yield* made(w, slug);
+          const auto = (slug: string) => row(slug).replace("why", NO_PURPOSE);
+          yield* w.write(
+            "code/workspaces/LEDGER.md",
+            HEAD + auto("auto") + auto("broken") + auto("fresh") + auto("gone") + row("said"),
+          );
+          const listed = yield* list("shop");
+          assert.deepStrictEqual(listed.map((entry) => [entry.slug, entry.purpose]), [
+            ["auto", "last commit: fix the cart"],
+            ["broken", "jj could not read it"],
+            ["fresh", "no described commit that trunk lacks"],
+            ["gone", NO_PURPOSE],
+            ["said", "why"],
+          ]);
+        }),
+      (call) =>
+        !call.args.includes("log")
+          ? undefined
+          : call.args.some((arg) => arg.endsWith("/auto"))
+            ? "fix the cart"
+            : call.args.some((arg) => arg.endsWith("/broken"))
+              ? { code: 1, stderr: "no repo here" }
+              : undefined,
+    ),
+  );
+
   it.effect("marks a row with no folder and a folder with no row", () =>
     world((w) =>
       Effect.gen(function* () {

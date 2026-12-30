@@ -142,7 +142,7 @@ const show = Command.make(
   }),
 ).pipe(
   Command.withDescription(
-    "Every workspace and what it is for, marking a ledger row with no folder and a folder with no row.",
+    "Every workspace and what it is for, marking a ledger row with no folder and a folder with no row. One nobody gave a purpose shows its last commit.",
   ),
 );
 
