@@ -9,8 +9,8 @@ Hook use (stdin is the Claude Code hook payload):
 By hand:
   checks.py status [dir]   checks that passed on the current content of dir's repo
 
-The key is the base commit (where the work leaves trunk) plus a hash of the diff
-from it, so any edit or a rebase onto a new trunk makes the content unchecked.
+The key is a hash of the repo's code files as they are on disk, so any code edit
+makes the content unchecked, and moving trunk or a commit does not.
 The ledger is $CHECKS_LEDGER, default ~/.local/state/checks-ledger.jsonl.
 """
 
@@ -39,44 +39,39 @@ FAILED_OUTPUT = re.compile(
 CODE_FILE = re.compile(r"\.(tsx?|jsx?|mjs|cjs|py|go|rs|rb|java|kt|swift|css|graphql|sql)$")
 
 
-def code_only(diff):
-    """The diff's sections (and untracked paths) for code files only, so docs edits keep the key."""
-    parts = re.split(r"(?m)^(?=diff --git )", diff)
-    kept = []
-    for part in parts:
-        m = re.match(r"diff --git a/(\S+)", part)
-        path = m.group(1) if m else part.strip()
-        if CODE_FILE.search(path):
-            kept.append(part)
-    return "".join(kept)
-
-
 def run(cmd, cwd):
     r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
     return r.stdout if r.returncode == 0 else None
 
 
-def repo_key(cwd):
-    """(repo root, content key) or (None, None) outside a repo."""
+def repo_root(cwd):
+    """(root, the command that lists its files), or (None, None) outside a repo."""
     root = run(["jj", "workspace", "root"], cwd)
     if root:
-        root = root.strip()
-        base = run(["jj", "log", "--no-graph", "-r", "heads(::@ & ::trunk())", "-T", "commit_id"], root)
-        diff = run(["jj", "diff", "--git", "--from", base.strip(), "--to", "@"], root) if base else None
-    else:
-        root = run(["git", "rev-parse", "--show-toplevel"], cwd)
-        if not root:
-            return None, None
-        root = root.strip()
-        upstream = run(["git", "rev-parse", "--abbrev-ref", "origin/HEAD"], root)
-        base = run(["git", "merge-base", "HEAD", (upstream or "HEAD").strip()], root)
-        diff = run(["git", "diff", "--binary", base.strip()], root) if base else None
-        untracked = run(["git", "ls-files", "--others", "--exclude-standard"], root) or ""
-        diff = None if diff is None else diff + untracked
-    if base is None or diff is None:
+        return root.strip(), ["jj", "file", "list"]
+    root = run(["git", "rev-parse", "--show-toplevel"], cwd)
+    if root:
+        return root.strip(), ["git", "ls-files", "--cached", "--others", "--exclude-standard"]
+    return None, None
+
+
+def repo_key(cwd):
+    """(repo root, content key) or (None, None) outside a repo."""
+    root, listing = repo_root(cwd)
+    listed = run(listing, root) if root else None
+    if listed is None:
         return root, None
-    digest = hashlib.sha256(code_only(diff).encode()).hexdigest()[:16]
-    return root, f"{base.strip()[:12]}:{digest}"
+    digest = hashlib.sha256()
+    for path in sorted(set(listed.splitlines())):
+        if not CODE_FILE.search(path):
+            continue
+        try:
+            with open(os.path.join(root, path), "rb") as f:
+                content = hashlib.sha256(f.read()).hexdigest()
+        except OSError:  # deleted, or a link to nowhere
+            continue
+        digest.update(f"{path}\0{content}\n".encode())
+    return root, digest.hexdigest()[:16]
 
 
 def entries():
@@ -93,8 +88,29 @@ def append(entry):
         f.write(json.dumps(entry) + "\n")
 
 
-def kinds_of(command):
-    return [k for k, rx in KINDS if rx.search(command)]
+SCRIPT = re.compile(
+    r"\b(?:pnpm|npm|yarn|bun)(?:\s+(?:-C|--dir|--prefix)[ =](\S+))?(?:\s+run)?\s+([\w][\w:.-]*)"
+)
+
+
+def script_kinds(name, folder, depth=0):
+    """The checks a package.json script runs, following scripts that call scripts."""
+    while not os.path.isfile(os.path.join(folder, "package.json")):
+        up = os.path.dirname(folder)
+        if up == folder:
+            return []
+        folder = up
+    try:
+        with open(os.path.join(folder, "package.json")) as f:
+            text = json.load(f)["scripts"][name]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+    if not isinstance(text, str) or depth > 4:
+        return []
+    kinds = [kind for kind, rx in KINDS if rx.search(text)]
+    for called in SCRIPT.finditer(text):
+        kinds += script_kinds(called.group(2), folder, depth + 1)
+    return kinds
 
 
 CD = re.compile(r"""(?:^|[;&|(\n])\s*cd\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|()]+))""")
@@ -108,12 +124,25 @@ def check_dirs(command, cwd):
     """
     cds = {m.start(): m for m in CD.finditer(command)}
     matches = sorted((m.start(), kind) for kind, rx in KINDS for m in rx.finditer(command))
+    scripts = {m.start(): m for m in SCRIPT.finditer(command)}
     dirs, stack, here = {}, [], cwd
+
+    def ran(kind, where):
+        seen = dirs.setdefault(kind, [])
+        if where not in seen:
+            seen.append(where)
+
     for i, ch in enumerate(command):
         while matches and matches[0][0] == i:
-            seen = dirs.setdefault(matches.pop(0)[1], [])
-            if here not in seen:
-                seen.append(here)
+            ran(matches.pop(0)[1], here)
+        if i in scripts:
+            folder, name = scripts[i].groups()
+            where = here
+            if folder:
+                named = os.path.expandvars(os.path.expanduser(folder.strip("\"'")))
+                where = os.path.normpath(os.path.join(here, named))
+            for kind in script_kinds(name, where):
+                ran(kind, where)
         m = cds.get(i)
         # the cd match starts at its separator, which may itself be the `(` handled below
         if ch == "(":
@@ -138,18 +167,19 @@ def post(payload):
     inp = payload.get("tool_input") or {}
     if tool == "Bash":
         command = inp.get("command", "")
-        kinds = kinds_of(command)
-        if not kinds or "--help" in command:
+        if "--help" in command:
+            return
+        dirs = check_dirs(command, cwd)
+        if not dirs:
             return
         response = payload.get("tool_response")
         if isinstance(response, dict) and response.get("interrupted"):
             return
         if FAILED_OUTPUT.search(output_of(response)):
             return
-        dirs = check_dirs(command, cwd)
         filed = set()
-        for kind in kinds:
-            for where in dirs.get(kind, [cwd]):
+        for kind, folders in dirs.items():
+            for where in folders:
                 root, key = repo_key(where if os.path.isdir(where) else cwd)
                 if not key or (root, kind) in filed:
                     continue
@@ -161,7 +191,7 @@ def post(payload):
         path = inp.get("file_path") or inp.get("notebook_path") or ""
         if not CODE_FILE.search(path):
             return
-        root, _ = repo_key(os.path.dirname(path) or cwd)
+        root, _ = repo_root(os.path.dirname(path) or cwd)
         if root:
             append({"type": "edit", "repo": root, "path": path,
                     "session": payload.get("session_id"), "time": int(time.time())})
@@ -199,7 +229,7 @@ def stop(payload):
 def status(path):
     root, key = repo_key(path)
     if not key:
-        print("not in a repo, or no base found")
+        print("not in a repo")
         return
     passed = [e for e in entries() if e["type"] == "pass" and e["repo"] == root and e["key"] == key]
     print(f"{root}  content {key}")
