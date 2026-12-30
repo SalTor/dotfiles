@@ -34,8 +34,15 @@ TRAIL = re.compile(r"(\s+2>&1)?(\s*\|\s*(tail|head)(\s+-?\w+)*)?\s*$")
 TARGET = re.compile(r"^\s*(bookmark|tag): (\S+) \[(?:add to|move \w+ from \S+ to) ([0-9a-f]+)\]")
 FORM = "  [cd PATH &&] jj [-R PATH] git push ARGS [2>&1] [| tail -N]"
 NOT_A_PUSH = ("If this command doesn't push, it was read as one because it names jj and a push "
-              "word outside a -m/--message/--body/--title value; move that text into a file "
-              "(--body-file, `jj describe --stdin`).")
+              "word outside a -m/--message/--body/--title value or a quoted heredoc that no "
+              "shell in the command could run; write that text with the Write tool, or pass it "
+              "in a file (--body-file, `jj describe --stdin`).")
+# `<<'E'` up to its closing E: the shell passes this text on without expanding it.
+QUOTED_HEREDOC = re.compile(
+    r"(?<!<)<<(-)?[ \t]*(['\"])(\w+)\2([^\n]*)\n(?:.*?\n)??(?(1)\t*)\3(?=\n|$)", re.S)
+# With one of these in the command, heredoc text may be run.
+SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "fish", "ssh", "eval", "source"}
+SOURCES = re.compile(r"(?:^|[\n;&|{(])\s*\.\s")
 # Values of these options are prose, not commands.
 MESSAGE_OPTS = {"-m", "--message", "--body", "--title", "--notes"}
 
@@ -118,8 +125,14 @@ def command_words(command):
     return [os.path.basename(w) for t in kept for w in re.findall(r"[^\s;&|()`'\"{}<>=]+", t)]
 
 
+def without_written_text(command):
+    """The command less the text its quoted heredocs write, unless a shell in it could run that."""
+    rest = QUOTED_HEREDOC.sub(r"\4", command)
+    return command if SHELLS & set(command_words(rest)) or SOURCES.search(rest) else rest
+
+
 def mentions_push(command, words):
-    found = set(command_words(command))
+    found = set(command_words(without_written_text(command)))
     return ("jj" in found and bool(words & found)) or bool(PUSHERS & found)
 
 
@@ -200,7 +213,7 @@ def guard(command, cwd):
                 re.search(r"[$`]", command) or re.search(r"\bcd\s+-(\s|$)", command)
                 or len(re.findall(r"(?:^|[\s;&|(])(?:cd|pushd)\s", command)) > 1):
             raise Block("Push blocked: the push guard can't tell which repo this pushes in. "
-                        "Run it as one plain command:\n" + FORM)
+                        "Run it as one plain command:\n" + FORM + "\n" + NOT_A_PUSH)
         return
     if re.search(r"--config(?:-file)?[\s=]+['\"]?aliases\.", command):
         raise Block("Push blocked: a jj alias defined on the command line could push in a way "
