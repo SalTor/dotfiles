@@ -18,6 +18,10 @@ export class Places extends Context.Service<
     /** workspaces: <workspaces>/<repo>/<slug> */
     readonly workspaces: string;
     readonly ledger: string;
+    /** the primary checkouts that are not under <code>, by repo name */
+    readonly elsewhere: Readonly<Record<string, string>>;
+    /** the wiki's workspaces: <wikiWorkspaces>/<slug>, a path its teammates' agents share */
+    readonly wikiWorkspaces: string;
   }
 >()("agent-tools/Places") {
   static readonly at = (home: string) =>
@@ -27,6 +31,8 @@ export class Places extends Context.Service<
         code: `${home}/code`,
         workspaces: `${home}/code/workspaces`,
         ledger: `${home}/code/workspaces/LEDGER.md`,
+        elsewhere: { dotfiles: `${home}/dotfiles`, wiki: `${home}/wiki` },
+        wikiWorkspaces: `${home}/.wiki-workspaces`,
       }),
     );
 }
@@ -36,6 +42,31 @@ export interface Workspace {
   readonly slug: string;
   readonly path: string;
 }
+
+/** where a repo's workspace goes */
+export const folderOf = Effect.fn("places.folderOf")(function* (
+  repo: string,
+  slug: string,
+) {
+  const { workspaces, wikiWorkspaces } = yield* Places;
+  const path = yield* Path.Path;
+  return repo === "wiki"
+    ? path.join(wikiWorkspaces, slug)
+    : path.join(workspaces, repo, slug);
+});
+
+/** where a workspace is: EnterWorktree puts the wiki's beside the other repos' */
+export const findFolder = Effect.fn("places.findFolder")(function* (
+  repo: string,
+  slug: string,
+) {
+  const files = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const { workspaces } = yield* Places;
+  const usual = yield* folderOf(repo, slug);
+  const beside = path.join(workspaces, repo, slug);
+  return !(yield* files.exists(usual)) && (yield* files.exists(beside)) ? beside : usual;
+});
 
 /** the workspace a path names; undefined when it is not <workspaces>/<repo>/<slug> */
 export const workspaceAt = Effect.fn("places.workspaceAt")(function* (

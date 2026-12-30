@@ -2,7 +2,7 @@
 import { Effect, FileSystem, Path } from "effect";
 import { output } from "../proc.ts";
 import { NO_PURPOSE, dropRow, rows } from "./ledger.ts";
-import { Places, Refused, primaryOf } from "./places.ts";
+import { Places, Refused, findFolder, folderOf, primaryOf } from "./places.ts";
 import { type ReadyOptions, localFiles, ready } from "./ready.ts";
 
 const SLUG = /^[a-z0-9][a-z0-9-]*$/;
@@ -21,9 +21,11 @@ const primaryFor = Effect.fn("workspaces.primaryFor")(function* (
 ) {
   const path = yield* Path.Path;
   const files = yield* FileSystem.FileSystem;
-  const { code } = yield* Places;
-  const primary = repo ? path.join(code, repo) : yield* primaryOf(cwd);
-  if (path.dirname(primary) !== code)
+  const { code, elsewhere } = yield* Places;
+  const primary = repo
+    ? (elsewhere[repo] ?? path.join(code, repo))
+    : yield* primaryOf(cwd);
+  if (path.dirname(primary) !== code && !Object.values(elsewhere).includes(primary))
     return yield* new Refused({
       why: `${primary} is not a checkout directly under ${code}; name one with --repo`,
     });
@@ -31,6 +33,9 @@ const primaryFor = Effect.fn("workspaces.primaryFor")(function* (
     return yield* new Refused({ why: `${primary} is not a jj checkout` });
   return { name: path.basename(primary), primary };
 });
+
+/** dotfiles is worked on in its checkout and pushed later, so new work starts from what is there */
+const baseFor = (name: string) => (name === "dotfiles" ? "default@-" : "trunk()");
 
 /** read a primary checkout's repo without snapshotting the work someone has in it */
 const jj = (primary: string, ...args: ReadonlyArray<string>) =>
@@ -48,7 +53,8 @@ const names = Effect.fn("workspaces.names")(function* (primary: string) {
 export interface NewOptions extends ReadyOptions {
   readonly slug: string;
   readonly repo: string | undefined;
-  readonly base: string;
+  /** left out, the repo's usual one */
+  readonly base: string | undefined;
   readonly cwd: string;
 }
 
@@ -57,10 +63,10 @@ export const create = Effect.fn("workspaces.create")(function* (
 ) {
   const files = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const { workspaces } = yield* Places;
   yield* checkSlug(options.slug);
   const { name, primary } = yield* primaryFor(options.repo, options.cwd);
-  const folder = path.join(workspaces, name, options.slug);
+  const folder = yield* folderOf(name, options.slug);
+  const revision = options.base ?? baseFor(name);
   if (yield* files.exists(folder))
     return yield* new Refused({ why: `${folder} already exists` });
   if ((yield* names(primary)).includes(options.slug))
@@ -73,7 +79,7 @@ export const create = Effect.fn("workspaces.create")(function* (
     "log",
     "--no-graph",
     "-r",
-    options.base,
+    revision,
     "-T",
     'commit_id.short() ++ " " ++ description.first_line() ++ "\\n"',
   );
@@ -84,10 +90,10 @@ export const create = Effect.fn("workspaces.create")(function* (
     "--name",
     options.slug,
     "-r",
-    options.base,
+    revision,
     folder,
   );
-  return { folder, base: base.trim(), steps: yield* ready(folder, options) };
+  return { name, folder, base: base.trim(), steps: yield* ready(folder, options) };
 });
 
 /** copied config that was changed in the workspace, so deleting the folder would lose it */
@@ -120,10 +126,9 @@ export const remove = Effect.fn("workspaces.remove")(function* (
 ) {
   const files = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const { workspaces } = yield* Places;
   yield* checkSlug(options.slug);
   const { name, primary } = yield* primaryFor(options.repo, options.cwd);
-  const folder = path.join(workspaces, name, options.slug);
+  const folder = yield* findFolder(name, options.slug);
   if (options.cwd === folder || options.cwd.startsWith(folder + path.sep))
     return yield* new Refused({
       why: `this shell is in ${folder}; run it from elsewhere with --repo ${name}`,
@@ -133,6 +138,10 @@ export const remove = Effect.fn("workspaces.remove")(function* (
   if (there && !(yield* files.exists(path.join(folder, ".jj"))))
     return yield* new Refused({ why: `${folder} is not a jj workspace` });
 
+  if (there && !known && !options.force)
+    return yield* new Refused({
+      why: `${folder} is kept: ${name} has no workspace named ${options.slug}, so its work cannot be checked. See \`jj workspace list -R ${primary}\`; --force removes the folder`,
+    });
   if (known && there && !options.force) {
     const reasons: string[] = [];
     // from inside, so jj records what is on disk before it is judged
@@ -142,12 +151,14 @@ export const remove = Effect.fn("workspaces.remove")(function* (
       { cwd: folder },
     );
     if (work) reasons.push("uncommitted changes");
+    // what the dotfiles checkout already holds is not lost with the workspace
+    const landed = name === "dotfiles" ? " ~ ::default@" : "";
     const commits = yield* jj(
       primary,
       "log",
       "--no-graph",
       "-r",
-      `(::${options.slug}@- ~ ::trunk() ~ ::remote_bookmarks()) ~ empty()`,
+      `(::${options.slug}@- ~ ::trunk() ~ ::remote_bookmarks()${landed}) ~ empty()`,
       "-T",
       '"  " ++ change_id.short() ++ " " ++ description.first_line() ++ "\\n"',
     );
@@ -204,7 +215,7 @@ export const list = Effect.fn("workspaces.list")(function* (
 ) {
   const files = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const { workspaces } = yield* Places;
+  const { workspaces, wikiWorkspaces } = yield* Places;
   const listed = new Map<string, Listed>();
   for (const row of yield* rows())
     listed.set(`${row.repo}/${row.slug}`, { ...row, problem: "no folder" });
@@ -227,6 +238,11 @@ export const list = Effect.fn("workspaces.list")(function* (
       );
     }
   }
+  if (yield* files.exists(wikiWorkspaces))
+    for (const slug of yield* files.readDirectory(wikiWorkspaces))
+      if (yield* files.exists(path.join(wikiWorkspaces, slug, ".jj")))
+        // the ledger does not cover the wiki, so its missing row is no problem
+        listed.set(`wiki/${slug}`, { repo: "wiki", slug, opened: "", purpose: "", problem: "" });
   const wanted = [...listed.values()]
     .filter((entry) => !repo || entry.repo === repo)
     .sort((a, b) => `${a.repo}/${a.slug}`.localeCompare(`${b.repo}/${b.slug}`));
@@ -236,7 +252,7 @@ export const list = Effect.fn("workspaces.list")(function* (
       entry.problem !== "no folder" &&
       (entry.purpose === "" || entry.purpose === NO_PURPOSE)
         ? Effect.map(
-            latestWork(path.join(workspaces, entry.repo, entry.slug)),
+            Effect.flatMap(findFolder(entry.repo, entry.slug), latestWork),
             (purpose) => ({ ...entry, purpose }),
           )
         : Effect.succeed(entry),

@@ -11,7 +11,7 @@ const slug = Argument.String("slug").pipe(
   Argument.withDescription("kebab-case, like fix-cart-header"),
 );
 const repo = Flag.String("repo").pipe(
-  Flag.withDescription("a checkout under ~/code; left out, the repo this folder is in"),
+  Flag.withDescription("a checkout under ~/code, or dotfiles or wiki; left out, the repo this folder is in"),
   Flag.optional,
 );
 const owner = Flag.String("owner").pipe(
@@ -35,12 +35,14 @@ const add = Command.make(
   {
     slug,
     for: Flag.String("for").pipe(
-      Flag.withDescription("what it is for: the ledger row the next person reads"),
+      Flag.withDescription("what it is for: the ledger row the next person reads (the wiki has no ledger)"),
     ),
     repo,
     base: Flag.String("base").pipe(
-      Flag.withDescription("the revision to start from"),
-      Flag.withDefault("trunk()"),
+      Flag.withDescription(
+        "the revision to start from; left out, trunk(), or for dotfiles the commit its checkout is on",
+      ),
+      Flag.optional,
     ),
     owner,
   },
@@ -48,18 +50,22 @@ const add = Command.make(
     const made = yield* create({
       slug: options.slug,
       repo: Option.getOrUndefined(options.repo),
-      base: options.base,
+      base: Option.getOrUndefined(options.base),
       purpose: options.for,
       owner: options.owner,
       cwd: process.cwd(),
     });
     yield* Console.error(`on   ${made.base}`);
+    if (made.name === "wiki")
+      yield* Console.error(
+        "note not fetched; if main has moved: jj git fetch -R ~/wiki, then jj new main@origin in the workspace",
+      );
     yield* Console.log(made.folder);
     yield* report(made.steps);
   }),
 ).pipe(
   Command.withDescription(
-    "Make a jj workspace at ~/code/workspaces/<repo>/<slug>, ready to work in: local config copied, folder trusted, dependencies installed, ledger row added. Prints its path. Does not fetch.",
+    "Make a jj workspace at ~/code/workspaces/<repo>/<slug> (the wiki's at ~/.wiki-workspaces/<slug>, only trusted), ready to work in: local config copied, folder trusted, dependencies installed, ledger row added. Prints its path. Does not fetch.",
   ),
   Command.withExamples([
     {
@@ -147,7 +153,7 @@ const show = Command.make(
 );
 
 const ws = Command.make("ws").pipe(
-  Command.withDescription("jj workspaces under ~/code/workspaces"),
+  Command.withDescription("jj workspaces under ~/code/workspaces, and the wiki's"),
   Command.withSubcommands([add, finish, rm, show]),
 );
 
