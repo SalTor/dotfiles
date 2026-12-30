@@ -243,6 +243,117 @@ describe("ws new", () => {
   );
 });
 
+/** the two checkouts that are not under ~/code */
+const outside = (w: World) =>
+  Effect.andThen(
+    w.write("dotfiles/.jj/repo/x", ""),
+    w.write("wiki/.jj/repo/x", ""),
+  );
+const addCall = (w: World) => w.calls.find((call) => call.args.includes("add"))?.args ?? [];
+
+describe("the checkouts outside ~/code", () => {
+  it.effect("dotfiles gets its workspace beside the others, on the commit its checkout is on", () =>
+    world((w) =>
+      Effect.gen(function* () {
+        yield* outside(w);
+        yield* create({ ...newOptions(w, "fix"), repo: "dotfiles", base: undefined });
+        const folder = `${w.home}/code/workspaces/dotfiles/fix`;
+        assert.deepStrictEqual(addCall(w), [
+          "workspace", "add", "--name", "fix", "-r", "default@-", folder, "-R", `${w.home}/dotfiles`,
+        ]);
+        assert.include(yield* w.read("code/workspaces/LEDGER.md"), "| dotfiles | fix |");
+      }),
+    ),
+  );
+
+  it.effect("the wiki gets it under ~/.wiki-workspaces off trunk, trusted, with no ledger row", () =>
+    world((w) =>
+      Effect.gen(function* () {
+        yield* outside(w);
+        const made = yield* create({ ...newOptions(w, "ci-page"), repo: "wiki", base: undefined });
+        assert.strictEqual(made.folder, `${w.home}/.wiki-workspaces/ci-page`);
+        assert.deepStrictEqual(made.steps.map((step) => step.step), ["trust"]);
+        assert.include(addCall(w), "trunk()");
+        assert.strictEqual(yield* w.read("code/workspaces/LEDGER.md"), HEAD);
+      }),
+    ),
+  );
+
+  it.effect("either is found from inside it, and --base wins", () =>
+    world((w) =>
+      Effect.gen(function* () {
+        yield* outside(w);
+        yield* create({
+          ...newOptions(w, "fix"),
+          repo: undefined,
+          base: "abc",
+          cwd: `${w.home}/dotfiles/agent-tools`,
+        });
+        assert.include(addCall(w), "abc");
+        assert.include(addCall(w), `${w.home}/dotfiles`);
+      }),
+    ),
+  );
+
+  it.effect("a wiki workspace is removed from its own folder, and kept while it holds work", () =>
+    world(
+      (w) =>
+        Effect.gen(function* () {
+          yield* outside(w);
+          yield* w.write(".wiki-workspaces/old-fix/.jj/repo", "../../../wiki/.jj/repo");
+          const wiki = { ...rmOptions(w, "old-fix"), repo: "wiki" };
+          assert.include((yield* Effect.flip(remove(wiki))).message, "uncommitted changes");
+          assert.isFalse(w.calls.some((call) => call.command === "trash"));
+          yield* remove({ ...wiki, force: true });
+          assert.deepStrictEqual(w.calls.find((call) => call.command === "trash")?.args, [
+            `${w.home}/.wiki-workspaces/old-fix`,
+          ]);
+        }),
+      (call) => (call.args.includes("@ ~ empty()") ? "x" : undefined),
+    ),
+  );
+
+  it.effect("list shows wiki workspaces by their last commit, not as missing a row", () =>
+    world(
+      (w) =>
+        Effect.gen(function* () {
+          yield* w.write(".wiki-workspaces/ci-page/.jj/repo", "../../../wiki/.jj/repo");
+          assert.deepStrictEqual(
+            (yield* list("wiki")).map((entry) => [entry.slug, entry.problem, entry.purpose]),
+            [["ci-page", "", "last commit: docs(ci): page"]],
+          );
+        }),
+      (call) => (call.args.includes("log") ? "docs(ci): page" : undefined),
+    ),
+  );
+});
+
+describe("a wiki workspace EnterWorktree made", () => {
+  const under = (w: World) =>
+    Effect.andThen(
+      outside(w),
+      w.write("code/workspaces/wiki/old-fix/.jj/repo", "../../../../../wiki/.jj/repo"),
+    );
+
+  it.effect("is read and removed where it is, under ~/code/workspaces", () =>
+    world(
+      (w) =>
+        Effect.gen(function* () {
+          yield* under(w);
+          assert.strictEqual((yield* list("wiki"))[0]?.purpose, "last commit: docs: here");
+          yield* remove({ ...rmOptions(w, "old-fix", true), repo: "wiki" });
+          assert.deepStrictEqual(w.calls.find((call) => call.command === "trash")?.args, [
+            `${w.home}/code/workspaces/wiki/old-fix`,
+          ]);
+        }),
+      (call) =>
+        call.args.includes("log") && call.args.some((arg) => arg.endsWith("workspaces/wiki/old-fix"))
+          ? "docs: here"
+          : undefined,
+    ),
+  );
+});
+
 const rmOptions = (w: World, slug: string, force = false) => ({
   slug,
   repo: "shop",
@@ -291,6 +402,19 @@ describe("ws rm", () => {
           : call.args.some((arg) => arg.includes("remote_bookmarks"))
             ? "  qrst a commit\n"
             : undefined,
+    ),
+  );
+
+  it.effect("keeps a folder jj knows by no such name, since its work cannot be checked", () =>
+    world((w) =>
+      Effect.gen(function* () {
+        yield* made(w, "renamed");
+        const { message } = yield* Effect.flip(remove(rmOptions(w, "renamed")));
+        assert.match(message, /no workspace named renamed/);
+        assert.isFalse(w.calls.some((call) => call.command === "trash"));
+        yield* remove(rmOptions(w, "renamed", true));
+        assert.isTrue(w.calls.some((call) => call.command === "trash"));
+      }),
     ),
   );
 
