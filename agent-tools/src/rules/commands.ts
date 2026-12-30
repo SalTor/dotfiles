@@ -87,49 +87,79 @@ export const workspaceByHand = ({ name, args, here }: Simple, home: string) => {
   );
 };
 
-const PR_FIELDS = new Set([
-  "comments",
-  "reviews",
-  "latestReviews",
-  "reviewThreads",
+const SAID = new Set(["comments", "reviews", "latestReviews", "reviewThreads"]);
+/** where a pull request stands; read for one, `gh pr view` is as good */
+const STANDING = new Set([
+  "state",
+  "isDraft",
+  "headRefOid",
+  "mergeable",
+  "mergeStateStatus",
+  "reviewDecision",
+  "statusCheckRollup",
 ]);
 const SENDS =
   /^(-X.*|--method(=.*)?|-f|-F|--field|--raw-field|--input(=.*)?)$/s;
 const FEEDBACK =
-  /(^|\/)repos\/[^/]+\/[^/]+\/(pulls|issues)\/[^/]+\/(comments|reviews)\b/;
+  /(?:^|\/)repos\/([^/]+\/[^/]+)\/(?:pulls|issues)\/([^/]+)\/(?:comments|reviews)\b/;
+const VIEW_VALUES = new Set(["--json", "-q", "--jq", "-t", "--template", "-R", "--repo"]);
 
-const readsFeedback = (args: ReadonlyArray<string>, whole: string): boolean => {
-  if (args[0] === "pr" && args[1] === "view") {
-    const fields = args.flatMap((arg, i) =>
-      arg.startsWith("--json=")
-        ? arg.slice(7).split(",")
-        : args[i - 1] === "--json"
-          ? arg.split(",")
-          : [],
+/** a flag's value, written `--flag value` or `--flag=value` */
+const valueOf = (args: ReadonlyArray<string>, ...flags: ReadonlyArray<string>) =>
+  args.flatMap((arg, i) => {
+    const flag = flags.find((each) => arg.startsWith(`${each}=`));
+    if (flag) return [arg.slice(flag.length + 1)];
+    return flags.includes(args[i - 1] ?? "") ? [arg] : [];
+  })[0];
+
+/** the prctx command that reads the same; undefined when gh is the right tool */
+const byPrctx = (args: ReadonlyArray<string>, whole: string): string | undefined => {
+  const command = (pr: string | undefined, repo: string | undefined) => {
+    const known = (word: string | undefined) => word && !word.includes(UNKNOWN);
+    const which = pr === undefined ? "" : known(pr) ? ` ${pr}` : " <number> <number>";
+    return `prctx${which}${repo === undefined ? "" : ` --repo ${known(repo) ? repo : "<owner/name>"}`}`;
+  };
+  if (args[0] === "pr" && (args[1] === "view" || args[1] === "checks")) {
+    const rest = args.slice(2);
+    const pr = rest.find(
+      (arg, i) => !arg.startsWith("-") && !VIEW_VALUES.has(rest[i - 1] ?? ""),
     );
-    return (
-      fields.some((field) => PR_FIELDS.has(field)) ||
-      args.includes("--comments") ||
-      args.includes("-c")
-    );
+    const repo = valueOf(rest, "--repo", "-R");
+    const fields = valueOf(rest, "--json")?.split(",") ?? [];
+    const said =
+      args[1] === "view" &&
+      (fields.some((field) => SAID.has(field)) ||
+        rest.includes("--comments") ||
+        rest.includes("-c"));
+    // a number that cannot be known is a loop's variable: several pull requests
+    const several =
+      pr?.includes(UNKNOWN) &&
+      /\bfor\b/.test(whole) &&
+      (args[1] === "checks"
+        ? !rest.includes("--watch")
+        : fields.some((field) => STANDING.has(field)));
+    return said || several ? command(pr, repo) : undefined;
   }
-  if (args[0] !== "api") return false;
+  if (args[0] !== "api") return undefined;
   if (args.includes("graphql"))
-    return whole.includes("reviewThreads") && !whole.includes("mutation");
-  return (
-    !args.some((arg) => SENDS.test(arg)) &&
-    args.some((arg) => FEEDBACK.test(arg))
-  );
+    return whole.includes("reviewThreads") && !whole.includes("mutation")
+      ? command("<number>", undefined)
+      : undefined;
+  if (args.some((arg) => SENDS.test(arg))) return undefined;
+  const path = args.map((arg) => FEEDBACK.exec(arg)).find((found) => found !== null);
+  return path ? command(path[2], path[1]) : undefined;
 };
 
-export const feedbackByHand = ({ name, args }: Simple, whole: string) =>
-  name === "gh" && readsFeedback(args, whole)
+export const feedbackByHand = ({ name, args }: Simple, whole: string) => {
+  const instead = name === "gh" ? byPrctx(args, whole) : undefined;
+  return instead
     ? hint(
-        "`prctx [number|url|branch] [--repo owner/name]` reads a pull request's state, checks, unresolved " +
-          "threads, reviews and comments in one call (--json for a script, --since review for what is new). " +
-          "Use it for the next read of this kind.",
+        `Next time run \`${instead}\`: one call gives the state, checks, unresolved threads, reviews and ` +
+          "comments. Several numbers give a summary of each. --json is for a script, --since review " +
+          "for what is new since your last review.",
       )
     : undefined;
+};
 
 // What repo.ts judges, told from the words alone so that it is loaded only for these.
 

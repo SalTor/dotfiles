@@ -214,6 +214,23 @@ describe("tools in place of a hand-typed sequence", () => {
     }),
   );
 
+  it.effect("the hint is the command to run, with what is known of it", () =>
+    Effect.gen(function* () {
+      for (const [command, instead] of [
+        ["gh pr view 12 --repo a/b --json reviews", "prctx 12 --repo a/b"],
+        ["R=a/b; gh pr view --repo=$R 12 --comments", "prctx 12 --repo a/b"],
+        ["gh pr view --json comments -q .comments", "prctx"],
+        ["gh api repos/a/b/issues/12/comments", "prctx 12 --repo a/b"],
+        [
+          "for n in 1 2; do gh pr view $n --repo a/b --json state,isDraft; done",
+          "prctx <number> <number> --repo a/b",
+        ],
+        ["for n in 1 2; do gh pr checks $n; done", "prctx <number> <number>"],
+      ] as const)
+        yield* each("hint", home, [command], `Next time run \`${instead}\`:`);
+    }),
+  );
+
   it.effect("reading a PR's feedback hints at prctx; other gh calls do not", () =>
     Effect.gen(function* () {
       yield* each(
@@ -233,6 +250,9 @@ describe("tools in place of a hand-typed sequence", () => {
         "gh api repos/a/b/pulls/12/comments -f body=hi",
         "gh api graphql -f query='mutation { resolveReviewThread { thread { id } } } # reviewThreads'",
         "prctx 12",
+        "for n in 1 2; do gh pr view $n --json body -q .body > $n.md; done",
+        "for i in 1 2 3; do gh pr view 12 --json state; sleep 30; done",
+        "for n in 1 2; do gh pr checks $n --watch; done",
       ]);
     }),
   );
